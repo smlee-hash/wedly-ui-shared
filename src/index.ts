@@ -166,6 +166,8 @@ export { default as SectionHistoryPanel } from "./components/SectionHistoryPanel
 // 목록 통째 저장 히스토리(분야 보관함·행 칸)를 HistoryAdapter 꼴로 감싸는 연결부
 export { createListStoreHistoryAdapter, createSectionStoreHistoryIO, createOwnFieldHistoryIO, parseHistoryValue, sectionStoreHistoryUrl, LIST_STORE_NOT_LOADED_MESSAGE, LIST_STORE_ITEM_MISSING_MESSAGE } from "./unified-detail/lib/history-sources";
 export type { ListStoreIO, ListStoreHistoryAdapter, ListStoreHistoryOptions } from "./unified-detail/lib/history-sources";
+export { createUnifiedHistoryAdapter, UNIFIED_NO_WRITABLE_MESSAGE, UNIFIED_NOT_MODIFIABLE_MESSAGE } from "./unified-detail/lib/unified-history-adapter";
+export type { UnifiedHistorySource, UnifiedHistoryState, UnifiedHistoryAdapter, UnifiedHistoryAdapterOptions, ExpectedHistoryComment } from "./unified-detail/lib/unified-history-adapter";
 export {
   checkApiResult,
   classifyHttpStatus,
