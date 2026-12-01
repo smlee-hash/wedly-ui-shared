@@ -163,6 +163,9 @@ export type { HistoryAdapter, HistoryFetchResult } from "./components/HistoryPan
 
 // 분야(섹션)별 히스토리 래퍼 — 공용 보관함(secstore) 저장. 앱별 출처/작성자/업로드경로 주입.
 export { default as SectionHistoryPanel } from "./components/SectionHistoryPanel";
+// 목록 통째 저장 히스토리(분야 보관함·행 칸)를 HistoryAdapter 꼴로 감싸는 연결부
+export { createListStoreHistoryAdapter, createSectionStoreHistoryIO, createOwnFieldHistoryIO, parseHistoryValue, sectionStoreHistoryUrl, LIST_STORE_NOT_LOADED_MESSAGE, LIST_STORE_ITEM_MISSING_MESSAGE } from "./unified-detail/lib/history-sources";
+export type { ListStoreIO, ListStoreHistoryAdapter, ListStoreHistoryOptions } from "./unified-detail/lib/history-sources";
 export {
   checkApiResult,
   classifyHttpStatus,
