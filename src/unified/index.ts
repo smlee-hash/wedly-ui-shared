@@ -8,4 +8,6 @@ export * from "./field-display-core";
 
 // 공용 히스토리(상담기록) 순수 로직 — 본문 파싱·권한·분류 집계/필터. JSX 부품은 components/HistoryPanel.
 export * from "./history-core";
+// 분야별 히스토리를 하나로 합치는 순수 함수 — 합치기·세기·거르기·고칠 곳·기록할 곳·안내 문구.
+export * from "./unified-history";
 
