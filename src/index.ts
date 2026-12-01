@@ -168,6 +168,9 @@ export { createListStoreHistoryAdapter, createSectionStoreHistoryIO, createOwnFi
 export type { ListStoreIO, ListStoreHistoryAdapter, ListStoreHistoryOptions } from "./unified-detail/lib/history-sources";
 export { createUnifiedHistoryAdapter, UNIFIED_NO_WRITABLE_MESSAGE, UNIFIED_NOT_MODIFIABLE_MESSAGE } from "./unified-detail/lib/unified-history-adapter";
 export type { UnifiedHistorySource, UnifiedHistoryState, UnifiedHistoryAdapter, UnifiedHistoryAdapterOptions, ExpectedHistoryComment } from "./unified-detail/lib/unified-history-adapter";
+// 분야 단추 줄 + 공용 HistoryPanel 로 분야별 히스토리를 한 칸에 보여 주는 「히스토리」 탭 부품
+export { UnifiedHistoryTab } from "./unified-detail/UnifiedHistoryTab";
+export type { UnifiedHistoryTabSource, UnifiedHistoryTabProps } from "./unified-detail/UnifiedHistoryTab";
 export {
   checkApiResult,
   classifyHttpStatus,
