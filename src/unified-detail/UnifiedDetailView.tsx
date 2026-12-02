@@ -2775,7 +2775,9 @@ export default function UnifiedDetailView({
   // 그때마다 새로 만들면 목록을 처음부터 다시 읽고 입력 중 상태가 흔들린다 — 그래서 분야 히스토리 칸 값(uc:*:_history)·
   // _comments·_commentCount 는 서명에 넣지 않는다. 렌더 중 서명이 다르면 맞추는 파생 상태 방식이라 효과 지연이 없다.
   const [historySources, setHistorySources] = useState<{ sig: string; built: DetailHistorySources } | null>(null);
-  if (unifiedOn && unifiedCfg && detail && userName !== null) {
+  // 상세가 「못 찾음」(loadDomainRows 가 null — 실패 아님)으로 끝나도 불러오기가 끝났으면(!loading) 빈 줄로 만든다.
+  // 전에는 detail 이 있어야만 만들어 그 경우 「히스토리」 탭이 영원히 Spinner 였다. 통합이 꺼진 옛 길은 rowsOfGroup(null)=[] 로 동작한다.
+  if (unifiedOn && unifiedCfg && (detail || !loading) && userName !== null) {
     const sig = JSON.stringify([
       entryId,
       normalizeBizno(row["15사업자번호"]),
@@ -2791,7 +2793,7 @@ export default function UnifiedDetailView({
           groups: visibleGroups,
           customIds: customIdSet,
           rowsOf: (g) => rowsOfGroup(detail, g),
-          allRows: Array.isArray(detail.domainRows) ? detail.domainRows : [],
+          allRows: detail && Array.isArray(detail.domainRows) ? detail.domainRows : [],
           primaryRow: row,
           entryId,
           isAdmin,

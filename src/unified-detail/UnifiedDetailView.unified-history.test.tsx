@@ -138,7 +138,8 @@ type BuildOpts = {
   cfg?: TabCfg;
   saveTabConfig?: (cfg: unknown) => Promise<void>;
   sectionPanels?: Record<string, ComponentType<SectionPanelProps>>;
-  loadDomainRows?: () => Promise<CustomerDetailLite>;
+  // null = 「못 찾음」(실패 아님 — lib/customer-detail.ts)
+  loadDomainRows?: () => Promise<CustomerDetailLite | null>;
   // 「파일」 탭 시험용 — 안 주면 지금처럼 빈 파일 패널·빈 목록.
   filesPanel?: ComponentType<Record<string, unknown>>;
   ownFileFields?: FileFieldDef[];
@@ -762,5 +763,25 @@ describe("UnifiedDetailView(하이브) — 통합 「히스토리」 위 탭", (
     await click(buttonByText(container, "정부지원금"));
     expect(fakeFiles(container)).toBe(null);
     expect(panelProbe.seen.length > 0).toBe(true);
+  });
+
+  it("21 상세가 「못 찾음」(loadDomainRows 가 null)이어도 「히스토리」 탭은 영원히 돌지 않고 빈 줄로 열린다", async () => {
+    // 못 찾음은 실패가 아니다(rowsLoadFailed 가 아님) — 통합이 꺼진 옛 길은 같은 상태에서 빈 줄로 동작한다.
+    const { container } = await mountView(
+      buildAdapter({ unified: UNIFIED, loadDomainRows: async () => null }),
+    );
+
+    await click(unifiedPill(container));
+    await settle();
+
+    expect(container.querySelectorAll("svg.animate-spin").length).toBe(0);
+    const tab = fakeTab(container);
+    expect(tab).not.toBe(null);
+    // 행이 하나도 없어도 연결부는 만들어진다. 자기 분야(경정청구)는 행이 없으면 빠지는 게 원래 규칙이라 나머지 분야만 남는다.
+    expect(tab?.getAttribute("data-keys")).toBe("government-subsidy,labor-subsidy,cert,patent");
+    expect(tab?.getAttribute("data-user")).toBe("테스터");
+    const last = builderProbe.inputs[builderProbe.inputs.length - 1];
+    expect(last.allRows).toEqual([]);
+    expect(last.rowsLoadFailed).toBe(false);
   });
 });
