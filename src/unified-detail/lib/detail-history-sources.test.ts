@@ -517,6 +517,88 @@ describe("buildDetailHistorySources — 사업자번호 없는 분야의 방금 
   });
 });
 
+describe("buildDetailHistorySources — 지금 행(getPrimaryRow)", () => {
+  const FIELD = "uc:government-subsidy:_history";
+  const CACHE_KEY = `main-1|${FIELD}`;
+  const hist = (text: string): UnifiedComment => ({ id: `h-${text}`, name: "김담당", text, createdAt: AT });
+  const textsOf = (list: UnifiedComment[]) => list.map((c) => c.text);
+  const savedTexts = (saveOwnField: ReturnType<typeof makeAdapter>["saveOwnField"], call: number) =>
+    textsOf(JSON.parse(String(saveOwnField.mock.calls[call]?.[2])) as UnifiedComment[]);
+  const rowOf = (bizno: string, ...texts: string[]) => ({
+    _id: "main-1",
+    "15사업자번호": bizno,
+    [FIELD]: JSON.stringify(texts.map(hist)),
+  });
+
+  it("행이 바뀌어도 연결부는 다시 안 만든 채, 사업자번호 없는 분야의 읽기와 저장 바탕이 새 행 값을 따른다", async () => {
+    let current = rowOf("", "가");
+    const { input, saveOwnField } = make({ groups: [GOV], primaryRow: current, getPrimaryRow: () => current });
+    const gov = sourceOf(buildDetailHistorySources(input), "government-subsidy");
+    expect(textsOf(gov.seed ?? [])).toEqual(["가"]);
+
+    // 다른 직원이 「나」를 더한 새 행이 왔다 — 연결부는 그대로.
+    current = rowOf("", "가", "나");
+    expect(textsOf((await gov.adapter.fetch()).comments)).toEqual(["가", "나"]);
+
+    // 읽은 뒤 또 바뀌어도 저장 직전의 지금 행 위에 쓴다.
+    current = rowOf("", "가", "나", "다");
+    await gov.adapter.create({ text: "라" });
+    expect(savedTexts(saveOwnField, 0)).toEqual(["가", "나", "다", "라"]);
+  });
+
+  it("getPrimaryRow 를 안 주면 만들 때 받은 행을 읽는다(기존 호출 그대로)", async () => {
+    const { input, saveOwnField } = make({ groups: [GOV], primaryRow: rowOf("", "가", "나") });
+    const gov = sourceOf(buildDetailHistorySources(input), "government-subsidy");
+
+    expect(textsOf((await gov.adapter.fetch()).comments)).toEqual(["가", "나"]);
+    await gov.adapter.create({ text: "다" });
+    expect(savedTexts(saveOwnField, 0)).toEqual(["가", "나", "다"]);
+  });
+
+  it("저장 뒤 행이 그대로면 방금 쓴 글을 계속 읽고(ownFieldCache), 행이 새 값으로 바뀌면 행 값을 읽고 기억을 버린다", async () => {
+    const ownFieldCache = new Map<string, { base: unknown; written: string }>();
+    let current = rowOf("", "가", "나");
+    const { input, saveOwnField } = make({
+      groups: [GOV],
+      primaryRow: current,
+      getPrimaryRow: () => current,
+      ownFieldCache,
+    });
+    const gov = sourceOf(buildDetailHistorySources(input), "government-subsidy");
+    await gov.adapter.fetch();
+    await gov.adapter.create({ text: "다" });
+    expect(ownFieldCache.get(CACHE_KEY)?.base).toBe(current[FIELD]);
+
+    // 상위 화면이 아직 저장 전 행 그대로 — 방금 쓴 글을 계속 읽고 이어 쓴 글이 앞 글을 지우지 않는다.
+    expect(textsOf((await gov.adapter.fetch()).comments)).toEqual(["가", "나", "다"]);
+    await gov.adapter.create({ text: "라" });
+    expect(savedTexts(saveOwnField, 1)).toEqual(["가", "나", "다", "라"]);
+
+    // 저장이 반영된 새 행이 오면 그 값을 읽고 기억은 지운다.
+    current = rowOf("", "가", "나", "다", "라", "마");
+    expect(textsOf((await gov.adapter.fetch()).comments)).toEqual(["가", "나", "다", "라", "마"]);
+    expect(ownFieldCache.has(CACHE_KEY)).toBe(false);
+  });
+
+  it("사업자번호 판정과 보관함 옛 목록은 만들 때 받은 primaryRow 그대로다(getPrimaryRow 는 쓰지 않는다)", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse({ success: true, data: null }));
+    const current = rowOf("", "새 행 글");
+    const { input } = make({
+      groups: [GOV],
+      primaryRow: rowOf("123-45-67890", "만들 때 글"),
+      getPrimaryRow: () => current,
+      fetchImpl,
+    });
+    const result = buildDetailHistorySources(input);
+    const gov = sourceOf(result, "government-subsidy");
+
+    expect(result.ownFieldKeys).toEqual([]);
+    expect(gov.seed).toBeUndefined();
+    expect(textsOf((await gov.adapter.fetch()).comments)).toEqual(["만들 때 글"]);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("DEFAULT_UNIFIED_SOURCE_BADGE", () => {
   it("다른 앱 글 딱지는 「HIVE」 이고 출처가 「hive」 일 때만 다른 앱 글이다", () => {
     expect(DEFAULT_UNIFIED_SOURCE_BADGE.label).toBe("HIVE");

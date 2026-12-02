@@ -416,6 +416,68 @@ describe("createListStoreHistoryAdapter", () => {
       { id: "new2", text: "초안" },
     ]);
   });
+
+  it("21 loadNow 가 있으면 저장 바탕은 마지막으로 읽은 목록이 아니라 저장 직전 loadNow 값이다", async () => {
+    const fake = fakeIO();
+    let latest: UnifiedComment[] = [OLD];
+    fake.io.loadNow = () => latest;
+    const adapter = make(fake.io);
+    const reading = adapter.fetch();
+    fake.loads[0].resolve([OLD]);
+    await reading;
+
+    // 읽은 뒤 다른 사람의 글이 더해졌다 — 마지막 읽기(cache)에는 없다.
+    const other = item("b", "다른 직원의 글");
+    latest = [OLD, other];
+    const writing = adapter.create({ text: "새 글" });
+    await tick();
+
+    expect(fake.persists[0].next.map((c) => c.text)).toEqual(["옛 글", "다른 직원의 글", "새 글"]);
+    fake.persists[0].done.resolve();
+    await writing;
+    // 저장이 끝나면 저장한 목록이 확정 목록이 된다(읽기가 아니라 쓰기로도 확정).
+    expect(adapter.current().map((c) => c.text)).toEqual(["옛 글", "다른 직원의 글", "새 글"]);
+  });
+
+  it("21-1 loadNow 가 있으면 고치기·지우기도 저장 직전 loadNow 값 위에서 하고, 읽기 전 저장 거절은 그대로다", async () => {
+    const notLoaded = fakeIO();
+    notLoaded.io.loadNow = () => [OLD];
+    const before = make(notLoaded.io);
+    await expect(before.create({ text: "x" })).rejects.toThrow(LIST_STORE_NOT_LOADED_MESSAGE);
+    expect(notLoaded.persists).toHaveLength(0);
+
+    const fake = fakeIO();
+    const other = item("b", "다른 직원의 글");
+    fake.io.loadNow = () => [OLD, other];
+    const adapter = make(fake.io);
+    const reading = adapter.fetch();
+    fake.loads[0].resolve([OLD]); // 마지막 읽기에는 다른 직원의 글이 없다
+    await reading;
+
+    // 마지막 읽기에 없던 글도 loadNow 에 있으면 고치고 지울 수 있다.
+    const editing = adapter.edit({ commentId: "b", text: "고친 글" });
+    await tick();
+    expect(fake.persists[0].next.map((c) => c.text)).toEqual(["옛 글", "고친 글"]);
+    fake.persists[0].done.resolve();
+    await editing;
+
+    const removing = adapter.remove({ commentId: "b" });
+    await tick();
+    expect(fake.persists[1].next.map((c) => c.text)).toEqual(["옛 글"]);
+    fake.persists[1].done.resolve();
+    await removing;
+  });
+
+  it("21-2 loadNow 가 없으면 지금처럼 마지막으로 읽은 목록이 바탕이다", async () => {
+    const { adapter, persists } = await loadedAdapter([OLD]);
+
+    const writing = adapter.create({ text: "새 글" });
+    await tick();
+
+    expect(persists[0].next.map((c) => c.text)).toEqual(["옛 글", "새 글"]);
+    persists[0].done.resolve();
+    await writing;
+  });
 });
 
 describe("createSectionStoreHistoryIO", () => {
@@ -561,12 +623,42 @@ describe("행 칸 저장", () => {
     await io.persist(list);
     expect(write).toHaveBeenCalledWith(JSON.stringify(list));
     expect("sendOnLeave" in io).toBe(false);
+    // 손에 있는 최신 값을 통신 없이 바로 읽는 길 — 읽을 때마다 지금 칸 값을 본다.
+    expect(io.loadNow?.()).toEqual(list);
+    expect(io.loadNow?.()).not.toBe(list);
 
     const failure = new Error("칸 저장 실패");
     write.mockImplementationOnce(async () => {
       throw failure;
     });
     await expect(io.persist(list)).rejects.toBe(failure);
+  });
+});
+
+describe("행 칸 저장 — 읽는 값이 바뀌는 경우", () => {
+  it("22 칸 값이 바뀌면 loadNow 와 load 가 바뀐 값을 읽고, 연결부는 저장 때 바뀐 값 위에 덧붙인다", async () => {
+    let cell: unknown = JSON.stringify([OLD]);
+    const written: string[] = [];
+    const adapter = make(
+      createOwnFieldHistoryIO({
+        read: () => cell,
+        write: async (json) => {
+          written.push(json);
+        },
+      }),
+    );
+    await adapter.fetch();
+
+    const other = item("b", "다른 직원의 글");
+    cell = JSON.stringify([OLD, other]);
+    await adapter.create({ text: "새 글" });
+
+    expect((JSON.parse(written[0]) as UnifiedComment[]).map((c) => c.text)).toEqual(["옛 글", "다른 직원의 글", "새 글"]);
+  });
+
+  it("22-1 분야 공용 보관함 저장소에는 loadNow 가 없다(서버 목록이 바탕이다)", () => {
+    const io = createSectionStoreHistoryIO({ bizno: "123", sectionKey: "cert", fallback: () => [] });
+    expect("loadNow" in io).toBe(false);
   });
 });
 
