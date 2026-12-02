@@ -143,6 +143,7 @@ export function HistoryPanel({
   draftId,
   sendOnLeave,
   buildKakaoReport,
+  canBuildKakao,
   // Hive compat — pageId kept for share URL generation
   pageId,
   composerExtra,
@@ -199,6 +200,8 @@ export function HistoryPanel({
    * ★대표자께 보내는 글이라 말투를 다시 써야 한다 — 그 일은 AI 가 한다(ERP 가 꽂는다).
    */
   buildKakaoReport?: (c: UnifiedComment) => Promise<string>;
+  /** 이 기록에 서버 보고문 통로가 있는지. 미지정이면 지금처럼 buildKakaoReport 유무만 본다. */
+  canBuildKakao?: (c: UnifiedComment) => boolean;
   /**
    * 작성칸(글쓰기 상자) 아래에 앱이 끼워 넣는 칸. 예: ERP 의 「다음 통화 예약」 줄.
    * 안 넘기면 아무것도 그리지 않는다(다른 앱의 화면은 그대로).
@@ -401,7 +404,7 @@ export function HistoryPanel({
   const kakaoSeqRef = useRef(0);
   const openKakao = useCallback(async (c: UnifiedComment) => {
     const 기계글 = kakaoReportFor(c);
-    const hasBuilder = !!buildKakaoReport;
+    const hasBuilder = !!buildKakaoReport && (canBuildKakao ? canBuildKakao(c) : true);
     const seq = ++kakaoSeqRef.current;
     setKakaoDialog({
       comment: c,
@@ -409,7 +412,7 @@ export function HistoryPanel({
       text: 기계글,
       source: resolveKakaoSource(hasBuilder, null),
     });
-    if (!buildKakaoReport) return;
+    if (!hasBuilder || !buildKakaoReport) return;
     // ★서버가 답을 안 주고 연결만 붙들면 창이 영원히 「다시 쓰는 중」이 된다 — 제한시간을 두고 기계글로 떨어진다.
     //  서버가 안 되면 기계글로 간다(창이 「AI 가 다시 쓰지 못했어요」로 밝힌다) — 단추가 아무 일도 안 하는 것보다 낫다.
     //  ★미리 만들기(마우스 올리면 호출)는 뺐다 — 원문을 고친 뒤에도 옛 글이 남는 구멍(리뷰 지적)이 있었고,
@@ -427,7 +430,7 @@ export function HistoryPanel({
         ? { comment: c, loading: false, text: aiText ?? 기계글, source: resolveKakaoSource(true, aiText) }
         : cur,
     );
-  }, [buildKakaoReport]);
+  }, [buildKakaoReport, canBuildKakao]);
   const closeKakao = useCallback(() => {
     kakaoSeqRef.current += 1; // 닫은 뒤 도착하는 응답을 무효로
     setKakaoDialog(null);

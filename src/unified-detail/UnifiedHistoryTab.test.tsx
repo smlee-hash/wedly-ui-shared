@@ -1002,3 +1002,205 @@ describe("UnifiedHistoryTab — sources 가 바뀔 때", () => {
     expect(filterButtons().map(countOf)).toEqual(["2", "1", "1"]);
   });
 });
+
+// ── 분야마다 따로 받는 입력칸 조각·보낸 뒤 처리·카톡 보고문(NO.847 S5b) ──
+// 정부지원금 「통화 예약」 같은 것은 그 분야에 쓸 때만 나와야 하고, 다른 분야에 쓸 때는 안 붙어야 한다.
+
+type SourceOnSent = NonNullable<UnifiedHistoryTabSource["onSent"]>;
+type SourceBuildKakao = NonNullable<UnifiedHistoryTabSource["buildKakaoReport"]>;
+type SourceExtras = Pick<UnifiedHistoryTabSource, "composerExtra" | "onSent" | "buildKakaoReport">;
+
+/** 같은 저장소 흉내에 분야 선택 칸만 얹는다 — 호출 기록은 그대로 이어진다. */
+const withExtras = (source: FakeSource, extras: SourceExtras): FakeSource => ({ ...source, ...extras });
+const reportBox = () => must(q('textarea[aria-label="보고문"]'), "카톡 보고문 글상자") as HTMLTextAreaElement;
+const AI_FAILED_NOTICE = "AI 가 다시 쓰지 못해";
+
+describe("UnifiedHistoryTab — 분야별 입력칸 조각", () => {
+  it("정부지원금 연결부에만 composerExtra 를 주면 기록할 곳이 정부지원금일 때만 보이고, 경정청구 단추를 누르면 안 보인다", async () => {
+    const set = makeSet();
+    const gov = withExtras(set.gov, { composerExtra: <span>통화 예약 조각</span> });
+    await render([set.tax, gov, set.cert], { contextDomain: "gov" });
+    expect(composeSelect().value).toBe("gov");
+    expect(container.textContent).toContain("통화 예약 조각");
+
+    await click(filterButton("tax"), "경정청구 단추");
+    expect(composeSelect().value).toBe("tax");
+    expect(container.textContent).not.toContain("통화 예약 조각");
+
+    // 단추는 그대로 두고 select 로 기록할 곳만 바꿔도 따라간다.
+    await pickCompose("gov");
+    expect(container.textContent).toContain("통화 예약 조각");
+    await pickCompose("cert");
+    expect(container.textContent).not.toContain("통화 예약 조각");
+  });
+
+  it("props.composerExtra 를 함께 주면 그 분야에 조각이 없는 곳에서는 그것이 보이고, 조각이 있는 분야에서는 그 분야 것이 보인다", async () => {
+    const set = makeSet();
+    const gov = withExtras(set.gov, { composerExtra: <span>통화 예약 조각</span> });
+    await render([set.tax, gov, set.cert], { contextDomain: "gov", composerExtra: <span>공통 조각</span> });
+
+    expect(container.textContent).toContain("통화 예약 조각");
+    expect(container.textContent).not.toContain("공통 조각");
+
+    await click(filterButton("tax"), "경정청구 단추");
+    expect(container.textContent).toContain("공통 조각");
+    expect(container.textContent).not.toContain("통화 예약 조각");
+  });
+});
+
+describe("UnifiedHistoryTab — 분야별 보낸 뒤 처리", () => {
+  it("정부지원금에 저장하면 그 연결부 onSent 가 (글)로 1번, props.onSent 가 (글, 분야)로 그 뒤에 1번 불린다", async () => {
+    const set = makeSet();
+    const order: string[] = [];
+    const govOnSent = vi.fn<SourceOnSent>(() => {
+      order.push("분야");
+    });
+    const onSent = vi.fn<OnSent>(() => {
+      order.push("앱");
+    });
+    const gov = withExtras(set.gov, { onSent: govOnSent });
+    await render([set.tax, gov, set.cert], { contextDomain: "gov", onSent });
+
+    await send("통화하고 남기는 기록");
+
+    expect(govOnSent).toHaveBeenCalledTimes(1);
+    expect(govOnSent).toHaveBeenCalledWith("통화하고 남기는 기록");
+    expect(onSent).toHaveBeenCalledTimes(1);
+    expect(onSent).toHaveBeenCalledWith("통화하고 남기는 기록", "gov");
+    expect(order).toEqual(["분야", "앱"]);
+    expect(must(toast(), "등록 알림").textContent).toBe("정부지원금 히스토리에 등록했습니다.");
+  });
+
+  it("경정청구에 저장하면 정부지원금 onSent 는 0번이고 props.onSent 만 (글, 경정청구)로 불린다", async () => {
+    const set = makeSet();
+    const govOnSent = vi.fn<SourceOnSent>();
+    const onSent = vi.fn<OnSent>();
+    const gov = withExtras(set.gov, { onSent: govOnSent });
+    await render([set.tax, gov, set.cert], { contextDomain: "gov", onSent });
+
+    await click(filterButton("tax"), "경정청구 단추");
+    await send("경정청구에 남기는 기록");
+
+    expect(set.tax.create).toHaveBeenCalledTimes(1);
+    expect(govOnSent).toHaveBeenCalledTimes(0);
+    expect(onSent).toHaveBeenCalledTimes(1);
+    expect(onSent).toHaveBeenCalledWith("경정청구에 남기는 기록", "tax");
+  });
+
+  it("정부지원금 onSent 가 실패해도 props.onSent 는 1번 불리고, 저장된 기록은 목록에 남으며, 저장 실패 안내는 뜨지 않는다", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const set = makeSet();
+    const failure = new Error("통화 예약 실패");
+    const govOnSent = vi.fn<SourceOnSent>(async () => {
+      throw failure;
+    });
+    const onSent = vi.fn<OnSent>();
+    const gov = withExtras(set.gov, { onSent: govOnSent });
+    await render([set.tax, gov, set.cert], { contextDomain: "gov", onSent });
+
+    await send("뒤따르는 일이 실패해도 남는 기록");
+
+    expect(set.gov.create).toHaveBeenCalledTimes(1);
+    expect(govOnSent).toHaveBeenCalledTimes(1);
+    expect(onSent).toHaveBeenCalledTimes(1);
+    expect(onSent).toHaveBeenCalledWith("뒤따르는 일이 실패해도 남는 기록", "gov");
+    expect(shownTexts()).toContain("뒤따르는 일이 실패해도 남는 기록");
+    expect(alertDialog).toHaveBeenCalledTimes(0);
+    // 「저장은 됐고 뒤따르는 일만 실패」로 기록된다.
+    expect(errorSpy).toHaveBeenCalledWith("onSent failed after comment save:", failure);
+    errorSpy.mockRestore();
+  });
+
+  it("분야 onSent 와 props.onSent 가 모두 실패하면 앞선 분야 쪽 오류가 남는다", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const set = makeSet();
+    const sourceFailure = new Error("분야 뒤처리 실패");
+    const appFailure = new Error("앱 뒤처리 실패");
+    const govOnSent = vi.fn<SourceOnSent>(async () => {
+      throw sourceFailure;
+    });
+    const onSent = vi.fn<OnSent>(async () => {
+      throw appFailure;
+    });
+    const gov = withExtras(set.gov, { onSent: govOnSent });
+    await render([set.tax, gov, set.cert], { contextDomain: "gov", onSent });
+
+    await send("둘 다 실패하는 기록");
+
+    expect(govOnSent).toHaveBeenCalledTimes(1);
+    expect(onSent).toHaveBeenCalledTimes(1);
+    expect(errorSpy).toHaveBeenCalledWith("onSent failed after comment save:", sourceFailure);
+    expect(errorSpy).not.toHaveBeenCalledWith("onSent failed after comment save:", appFailure);
+    errorSpy.mockRestore();
+  });
+});
+
+describe("UnifiedHistoryTab — 분야별 카톡 보고문", () => {
+  it("정부지원금 기록의 카톡 단추를 누르면 정부지원금 연결부 buildKakaoReport 가 그 기록의 originalId 로 1번 불리고 돌려준 글이 창에 보인다", async () => {
+    const set = makeSet();
+    const buildGov = vi.fn<SourceBuildKakao>(async () => "정부지원금 보고문 글");
+    const buildTax = vi.fn<SourceBuildKakao>(async () => "경정청구 보고문 글");
+    const gov = withExtras(set.gov, { buildKakaoReport: buildGov });
+    const tax = withExtras(set.tax, { buildKakaoReport: buildTax });
+    await render([tax, gov, set.cert]);
+
+    await click(itemOf(GOV_ONLY.text).querySelector(KAKAO), "정부지원금 기록의 카톡 단추");
+
+    expect(buildGov).toHaveBeenCalledTimes(1);
+    expect(buildGov).toHaveBeenCalledWith(GOV_ONLY.id);
+    expect(buildTax).toHaveBeenCalledTimes(0);
+    expect(reportBox().value).toBe("정부지원금 보고문 글");
+    expect(container.textContent).not.toContain(AI_FAILED_NOTICE);
+  });
+
+  it("두 분야에 같이 있는 기록은 domains 첫 분야의 함수만 불린다", async () => {
+    const set = makeSet();
+    const buildGov = vi.fn<SourceBuildKakao>(async () => "정부지원금 보고문 글");
+    const buildTax = vi.fn<SourceBuildKakao>(async () => "경정청구 보고문 글");
+    const gov = withExtras(set.gov, { buildKakaoReport: buildGov });
+    const tax = withExtras(set.tax, { buildKakaoReport: buildTax });
+    await render([tax, gov, set.cert]);
+
+    await click(itemOf(SHARED.text).querySelector(KAKAO), "두 분야 기록의 카톡 단추");
+
+    expect(buildTax).toHaveBeenCalledTimes(1);
+    expect(buildTax).toHaveBeenCalledWith(SHARED.id);
+    expect(buildGov).toHaveBeenCalledTimes(0);
+    expect(reportBox().value).toBe("경정청구 보고문 글");
+  });
+
+  it("함수가 없는 분야의 기록은 어떤 함수도 부르지 않고 기계로 다듬은 글이 바로 보이며 「AI 가 다시 쓰지 못해」 안내가 없다", async () => {
+    const set = makeSet();
+    const buildTax = vi.fn<SourceBuildKakao>(async () => "경정청구 보고문 글");
+    const tax = withExtras(set.tax, { buildKakaoReport: buildTax });
+    await render([tax, set.gov, set.cert]);
+
+    await click(itemOf(GOV_ONLY.text).querySelector(KAKAO), "정부지원금 기록의 카톡 단추");
+
+    expect(buildTax).toHaveBeenCalledTimes(0);
+    // 기다리는 글(만드는 중)이 아니라 바로 기계로 다듬은 글이다.
+    expect(reportBox().value).toContain(GOV_ONLY.text);
+    expect(container.textContent).not.toContain(AI_FAILED_NOTICE);
+    expect(container.textContent).toContain("기록을 그대로 정리했어요.");
+  });
+
+  it("함수가 없는 분야의 기록은 props.buildKakaoReport 가 있으면 그것을 합친 항목으로 부르고, 있는 분야의 기록은 분야 함수를 부른다", async () => {
+    const set = makeSet();
+    const buildTax = vi.fn<SourceBuildKakao>(async () => "경정청구 보고문 글");
+    const buildApp = vi.fn<BuildKakaoReport>(async () => "앱 전체 보고문 글");
+    const tax = withExtras(set.tax, { buildKakaoReport: buildTax });
+    await render([tax, set.gov, set.cert], { buildKakaoReport: buildApp });
+
+    await click(itemOf(GOV_ONLY.text).querySelector(KAKAO), "정부지원금 기록의 카톡 단추");
+    expect(buildApp).toHaveBeenCalledTimes(1);
+    expect(buildApp.mock.calls[0]?.[0]).toMatchObject({ id: GOV_ONLY.id, originalId: GOV_ONLY.id, domains: ["gov"] });
+    expect(buildTax).toHaveBeenCalledTimes(0);
+    expect(reportBox().value).toBe("앱 전체 보고문 글");
+
+    await click(itemOf(TAX_ONLY.text).querySelector(KAKAO), "경정청구 기록의 카톡 단추");
+    expect(buildTax).toHaveBeenCalledTimes(1);
+    expect(buildTax).toHaveBeenCalledWith(TAX_ONLY.id);
+    expect(buildApp).toHaveBeenCalledTimes(1);
+    expect(reportBox().value).toBe("경정청구 보고문 글");
+  });
+});

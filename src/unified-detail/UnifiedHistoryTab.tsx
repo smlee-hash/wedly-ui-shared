@@ -20,7 +20,6 @@ import {
   resolveOwnerDomain,
   type MergedHistoryItem,
 } from "../unified/unified-history";
-import { LIST_STORE_ITEM_MISSING_MESSAGE } from "./lib/history-sources";
 import {
   UNIFIED_NO_WRITABLE_MESSAGE,
   createUnifiedHistoryAdapter,
@@ -35,6 +34,12 @@ export type UnifiedHistoryTabSource = UnifiedHistorySource & {
   seed?: UnifiedComment[];
   /** 떠날 때 치던 글을 이 분야로 보내는 통로 */
   sendDraftOnLeave?: (text: string) => void;
+  /** 이 분야에 쓸 때만 입력칸 아래에 보이는 조각 */
+  composerExtra?: ReactNode;
+  /** 이 분야에 저장한 뒤 부른다 */
+  onSent?: (text: string) => void | Promise<void>;
+  /** 이 분야 기록의 카톡 보고문(원래 기록 id 로) */
+  buildKakaoReport?: (originalId: string) => Promise<string | null>;
 };
 
 export type UnifiedHistoryTabProps = {
@@ -84,6 +89,7 @@ const FILTER_BUTTON_IDLE = " border-wedly-bd bg-white text-wedly-t2 hover:bg-wed
 
 const TOAST_MS = 2200;
 const DELETE_FALLBACK_MESSAGE = "이 기록을 지웁니다. 지운 기록은 되돌릴 수 없습니다.";
+const KAKAO_UNAVAILABLE_MESSAGE = "이 기록은 카톡 보고문을 만들 수 없습니다.";
 
 const labelFor = (sources: UnifiedHistoryTabSource[], key: string) =>
   sources.find((source) => source.key === key)?.label ?? key;
@@ -327,6 +333,9 @@ export function UnifiedHistoryTab({
     activeFilter === ALL_DOMAIN_FILTER ? "히스토리가 아직 없습니다." : `${labelOf(activeFilter)} 히스토리가 아직 없습니다.`;
   const sendOnLeave =
     compose === null ? undefined : sources.find((source) => source.key === compose)?.sendDraftOnLeave;
+  // 입력칸 아래 조각 — 기록할 곳 분야 것이 있으면 그것, 없으면 앱 전체 것. 그래야 분야 고유 조각이 다른 분야에 안 붙는다.
+  const shownComposerExtra =
+    (compose === null ? undefined : sources.find((source) => source.key === compose)?.composerExtra) ?? composerExtra;
 
   // ── 보낸 뒤 알림 — 새 알림이 오면 앞 타이머를 지우고 다시 센다 ──
   const [toast, setToast] = useState<string | null>(null);
@@ -350,19 +359,49 @@ export function UnifiedHistoryTab({
     // 저장이 성공한 뒤에는 늘 있다. 타입을 좁히려고 둔다.
     if (domain === null) return;
     showToast(`${labelOf(domain)} 히스토리에 등록했습니다.`);
-    await onSent?.(text, domain);
+    // 그 분야의 뒤처리가 실패해도 앱 전체 뒤처리는 부르고, 첫 실패를 던진다 — HistoryPanel 이 「저장은 됐고 뒤따르는 일만 실패」로 기록한다.
+    let failure: { error: unknown } | null = null;
+    const sourceOnSent = sources.find((source) => source.key === domain)?.onSent;
+    if (sourceOnSent) {
+      try {
+        await sourceOnSent(text);
+      } catch (error) {
+        failure = { error };
+      }
+    }
+    try {
+      await onSent?.(text, domain);
+    } catch (error) {
+      if (failure === null) failure = { error };
+    }
+    if (failure !== null) throw failure.error;
   };
 
   // ── 카톡 보고 — 분야 정보가 든 합친 항목으로 만든다 ──
-  const kakaoReport = useMemo(() => {
+  // 기록의 분야 중 앞에서부터 처음으로 보고문 함수가 있는 분야 것을 쓰고, 없으면 앱 전체 함수를 쓴다.
+  const kakao = useMemo(() => {
     const report = buildKakaoReport;
-    if (!report) return undefined;
-    return (c: UnifiedComment): Promise<string> => {
+    if (!report && !sources.some((source) => source.buildKakaoReport !== undefined)) return undefined;
+    // 이 기록에서 부를 함수. 항목을 못 찾았거나 부를 함수가 없으면 null.
+    const routeOf = (c: UnifiedComment): (() => Promise<string>) | null => {
       const item = byId.get(c.id) ?? adapter.findItem(c.id);
-      // 못 찾으면 거절 — HistoryPanel 이 기계로 다듬은 글로 떨어진다.
-      return item ? report(item) : Promise.reject(new Error(LIST_STORE_ITEM_MISSING_MESSAGE));
+      if (!item) return null;
+      for (const domain of item.domains) {
+        const build = sources.find((source) => source.key === domain)?.buildKakaoReport;
+        if (build) return () => build(item.originalId).then((t) => t ?? "");
+      }
+      return report ? () => report(item) : null;
     };
-  }, [buildKakaoReport, byId, adapter]);
+    return {
+      // 못 만들면 거절 — HistoryPanel 이 기계로 다듬은 글로 떨어진다.
+      build: (c: UnifiedComment): Promise<string> => {
+        const run = routeOf(c);
+        return run ? run() : Promise.reject(new Error(KAKAO_UNAVAILABLE_MESSAGE));
+      },
+      // 서버 보고문 통로가 있는 기록인지 — 없으면 창이 「AI 가 다시 쓰지 못해」 없이 기계 글만 바로 보여 준다.
+      can: (c: UnifiedComment): boolean => routeOf(c) !== null,
+    };
+  }, [buildKakaoReport, sources, byId, adapter]);
 
   const total = base === null ? 0 : base.length;
 
@@ -425,7 +464,7 @@ export function UnifiedHistoryTab({
           confirmDialog={confirmDialog}
           alertDialog={alertDialog}
           draftId={draftId}
-          composerExtra={composerExtra}
+          composerExtra={shownComposerExtra}
           hideCategories
           // 단추를 눌러도 패널을 다시 만들지 않는다 — 치던 글·스크롤이 남게 목록만 씨앗으로 바꾼다.
           seedComments={seedComments}
@@ -439,7 +478,8 @@ export function UnifiedHistoryTab({
           readOnly={compose === null}
           readOnlyNotice={compose === null ? UNIFIED_NO_WRITABLE_MESSAGE : undefined}
           sendOnLeave={sendOnLeave}
-          buildKakaoReport={kakaoReport}
+          buildKakaoReport={kakao?.build}
+          canBuildKakao={kakao?.can}
           onSent={handleSent}
         />
       </div>
