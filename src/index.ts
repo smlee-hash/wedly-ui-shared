@@ -158,6 +158,18 @@ export type { HistoryAdapter, HistoryFetchResult } from "./components/HistoryPan
 
 // 분야(섹션)별 히스토리 래퍼 — 공용 보관함(secstore) 저장. 앱별 출처/작성자/업로드경로 주입.
 export { default as SectionHistoryPanel } from "./components/SectionHistoryPanel";
+// 목록 통째 저장 히스토리(분야 보관함·행 칸)를 HistoryAdapter 꼴로 감싸는 연결부
+export { createListStoreHistoryAdapter, createSectionStoreHistoryIO, createOwnFieldHistoryIO, parseHistoryValue, sectionStoreHistoryUrl, LIST_STORE_NOT_LOADED_MESSAGE, LIST_STORE_ITEM_MISSING_MESSAGE } from "./unified-detail/lib/history-sources";
+export type { ListStoreIO, ListStoreHistoryAdapter, ListStoreHistoryOptions } from "./unified-detail/lib/history-sources";
+export { createUnifiedHistoryAdapter, UNIFIED_NO_WRITABLE_MESSAGE, UNIFIED_NOT_MODIFIABLE_MESSAGE } from "./unified-detail/lib/unified-history-adapter";
+export type { UnifiedHistorySource, UnifiedHistoryState, UnifiedHistoryAdapter, UnifiedHistoryAdapterOptions, ExpectedHistoryComment } from "./unified-detail/lib/unified-history-adapter";
+// 분야 단추 줄 + 공용 HistoryPanel 로 분야별 히스토리를 한 칸에 보여 주는 「히스토리」 탭 부품
+export { UnifiedHistoryTab } from "./unified-detail/UnifiedHistoryTab";
+export type { UnifiedHistoryTabSource, UnifiedHistoryTabProps } from "./unified-detail/UnifiedHistoryTab";
+// 상세창이 「히스토리」 탭에 넘길 분야별 연결부 목록 만들기 + 행 댓글 통로 연결부
+export { buildDetailHistorySources, DEFAULT_UNIFIED_SOURCE_BADGE } from "./unified-detail/lib/detail-history-sources";
+export type { DetailHistorySourcesInput, DetailHistorySources } from "./unified-detail/lib/detail-history-sources";
+export { makeCommentHistoryAdapter, toUnifiedComments } from "./unified-detail/lib/comment-history-adapter";
 export {
   checkApiResult,
   classifyHttpStatus,
@@ -204,6 +216,9 @@ export type {
   FileMetaLite,
   SectionPanelProps,
   UnsavedBridge,
+  UnifiedHistoryConfig,
+  UnifiedHistoryGroupContext,
+  UnifiedHistorySourceSpec,
 } from "./unified-detail/adapter-types";
 export { saveFailureKindOf } from "./unified-detail/adapter-types";
 export type { ReportRegenStatus } from "./unified-detail/ReportRegenerateControl";

@@ -5,7 +5,7 @@
 
 "use client";
 
-import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo, type ReactNode } from "react";
 import { cn } from "../lib/cn";
 import { useAutoResizeTextarea } from "../hooks/useAutoResizeTextarea";
 import { timeAgo as defaultTimeAgo } from "../lib/utils";
@@ -143,8 +143,19 @@ export function HistoryPanel({
   draftId,
   sendOnLeave,
   buildKakaoReport,
+  canBuildKakao,
   // Hive compat — pageId kept for share URL generation
   pageId,
+  composerExtra,
+  onSent,
+  itemBadges,
+  canModifyItem,
+  beforeModify,
+  deleteConfirm,
+  composerTop,
+  emptyText,
+  composerPlaceholder,
+  readOnlyNotice,
 }: {
   /** 공유 링크 URL 생성에 사용 (선택). shareEnabled=true 일 때만 필요. */
   pageId?: string;
@@ -170,7 +181,7 @@ export function HistoryPanel({
   enableImagePaste?: boolean;
   shareEnabled?: boolean;
   sourceBadge?: { label: string; isForeign: (source?: string) => boolean };
-  confirmDialog?: (message: string, opts?: { title?: string; danger?: boolean }) => Promise<boolean>;
+  confirmDialog?: (message: string, opts?: { title?: string; danger?: boolean; confirmLabel?: string }) => Promise<boolean>;
   alertDialog?: (message: string, opts?: { title?: string }) => void;
   seedComments?: UnifiedComment[];
   /** 보기전용(하이브 정부지원금 등): 작성칸·수정·삭제 차단. 기본 false. */
@@ -189,6 +200,34 @@ export function HistoryPanel({
    * ★대표자께 보내는 글이라 말투를 다시 써야 한다 — 그 일은 AI 가 한다(ERP 가 꽂는다).
    */
   buildKakaoReport?: (c: UnifiedComment) => Promise<string>;
+  /** 이 기록에 서버 보고문 통로가 있는지. 미지정이면 지금처럼 buildKakaoReport 유무만 본다. */
+  canBuildKakao?: (c: UnifiedComment) => boolean;
+  /**
+   * 작성칸(글쓰기 상자) 아래에 앱이 끼워 넣는 칸. 예: ERP 의 「다음 통화 예약」 줄.
+   * 안 넘기면 아무것도 그리지 않는다(다른 앱의 화면은 그대로).
+   */
+  composerExtra?: ReactNode;
+  /**
+   * 글이 실제로 저장된 **뒤** 한 번 불린다. 앱이 그 글과 함께 할 일(예: 통화 예약 만들기)을 할 자리.
+   * 여기서 오류가 나도 히스토리 저장은 이미 끝난 것이므로 저장을 실패로 되돌리지 않는다.
+   */
+  onSent?: (text: string) => void | Promise<void>;
+  /** 합친 히스토리용: 기록마다 이름 뒤에 다는 딱지(예: 분야). null·undefined 면 아무것도 더하지 않는다. */
+  itemBadges?: (c: UnifiedComment) => ReactNode;
+  /** 합친 히스토리용: 수정·삭제 단추를 더 좁힐 때만 쓴다. 지금 권한 판정을 넓히지는 못한다. */
+  canModifyItem?: (c: UnifiedComment) => boolean;
+  /** 합친 히스토리용: 수정·삭제 전에 앱이 확인할 자리. true 가 아니면(거짓·오류) 하지 않는다. */
+  beforeModify?: (c: UnifiedComment, action: "edit" | "delete") => boolean | Promise<boolean>;
+  /** 합친 히스토리용: 삭제 확인 창의 제목·글(·단추 글)을 기록마다 바꾼다. 없으면 지금 글 그대로. */
+  deleteConfirm?: (c: UnifiedComment) => { title: string; message: string; confirmLabel?: string };
+  /** 합친 히스토리용: 작성칸 맨 위에 끼우는 칸(예: 「기록할 곳」 고르기). 보기 전용·불러오기 실패 땐 안 보인다. */
+  composerTop?: ReactNode;
+  /** 합친 히스토리용: 목록이 비었을 때 보일 글. 없으면 「아직 히스토리가 없습니다」. */
+  emptyText?: string;
+  /** 합친 히스토리용: 작성칸 입력 안내문. 없으면 지금 안내문 그대로. */
+  composerPlaceholder?: string;
+  /** 합친 히스토리용: 보기 전용일 때 작성칸 자리에 보일 안내. 불러오기 실패로 잠긴 때는 안 보인다. */
+  readOnlyNotice?: ReactNode;
 }) {
   // helper — relative time (R6)
   const tf = timeFormatter ?? defaultTimeAgo;
@@ -265,8 +304,9 @@ export function HistoryPanel({
   }, [activeCategory]);
 
   // ─── dialog helpers (R10) ───
-  const doConfirm = useCallback(async (msg: string, opts?: { title?: string; danger?: boolean }) => {
+  const doConfirm = useCallback(async (msg: string, opts?: { title?: string; danger?: boolean; confirmLabel?: string }) => {
     if (confirmDialog) return confirmDialog(msg, opts);
+    // 브라우저 기본 확인 창은 단추 글을 못 바꾼다 — confirmLabel 은 무시된다.
     return window.confirm(msg);
   }, [confirmDialog]);
 
@@ -280,7 +320,8 @@ export function HistoryPanel({
   // 못 불러온 상태에서 쓰면 "화면엔 있는데 서버엔 없는" 글이 생기고, 통째로 저장하는 구조라
   // 서버의 기존 기록을 덮을 위험이 있다. 그래서 못 불러오면 입력·수정·삭제를 모두 잠근다.
   //  ★단, 이미 제대로 불러온 적이 있으면(자동 새로고침이 잠깐 실패한 것) 잠그지 않는다.
-  const locked = readOnly || loadError !== null || (selfLoadError !== null && !everLoaded);
+  const lockedByLoadError = loadError !== null || (selfLoadError !== null && !everLoaded);
+  const locked = readOnly || lockedByLoadError;
 
   // ─── 히스토리 수정·삭제 동작 ───
   // R7: use canEditOrDelete from core
@@ -288,7 +329,18 @@ export function HistoryPanel({
     return coreCanEditOrDelete(c, { currentUserName, isAdmin, ownSource });
   }, [currentUserName, isAdmin, ownSource]);
 
-  const startEdit = (c: UnifiedComment) => {
+  // 앱이 정한 사전 확인. true 가 아니면(거짓·오류) 막는다 — 오류 안내는 부르는 쪽이 이미 했다고 보고 여기선 알리지 않는다.
+  const passBeforeModify = async (c: UnifiedComment, action: "edit" | "delete") => {
+    if (!beforeModify) return true;
+    try {
+      return (await beforeModify(c, action)) === true;
+    } catch {
+      return false;
+    }
+  };
+  const startEdit = async (c: UnifiedComment) => {
+    // beforeModify 가 없으면 기다리지 않는다 — 지금처럼 클릭 즉시 수정 칸이 열리게.
+    if (beforeModify && !(await passBeforeModify(c, "edit"))) return;
     setEditingCommentId(c.id);
     setEditDraft(c.text);
   };
@@ -313,12 +365,22 @@ export function HistoryPanel({
       setEditSaving(false);
     }
   };
-  const handleDeleteComment = async (commentId: string) => {
-    const ok = await doConfirm("이 히스토리를 삭제하시겠습니까? 되돌릴 수 없습니다.", { title: "히스토리 삭제", danger: true });
+  const handleDeleteComment = async (c: UnifiedComment) => {
+    // 사전 확인이 막으면 확인 창도 띄우지 않고 지우지도 않는다. 없으면 기다리지 않고 지금처럼 바로 확인 창.
+    if (beforeModify && !(await passBeforeModify(c, "delete"))) return;
+    const custom = deleteConfirm?.(c);
+    const ok = custom
+      ? await doConfirm(custom.message, {
+          title: custom.title,
+          danger: true,
+          // 단추 글은 준 때만 넘긴다 — 안 주면 지금 쓰는 쪽이 받는 값과 똑같게.
+          ...(custom.confirmLabel ? { confirmLabel: custom.confirmLabel } : {}),
+        })
+      : await doConfirm("이 히스토리를 삭제하시겠습니까? 되돌릴 수 없습니다.", { title: "히스토리 삭제", danger: true });
     if (!ok) return;
     try {
       // R4: use adapter.remove
-      const updated = await adapter.remove({ commentId });
+      const updated = await adapter.remove({ commentId: c.id });
       setComments(updated);
       onCountChange?.(updated.length);
     } catch (err) {
@@ -342,7 +404,7 @@ export function HistoryPanel({
   const kakaoSeqRef = useRef(0);
   const openKakao = useCallback(async (c: UnifiedComment) => {
     const 기계글 = kakaoReportFor(c);
-    const hasBuilder = !!buildKakaoReport;
+    const hasBuilder = !!buildKakaoReport && (canBuildKakao ? canBuildKakao(c) : true);
     const seq = ++kakaoSeqRef.current;
     setKakaoDialog({
       comment: c,
@@ -350,7 +412,7 @@ export function HistoryPanel({
       text: 기계글,
       source: resolveKakaoSource(hasBuilder, null),
     });
-    if (!buildKakaoReport) return;
+    if (!hasBuilder || !buildKakaoReport) return;
     // ★서버가 답을 안 주고 연결만 붙들면 창이 영원히 「다시 쓰는 중」이 된다 — 제한시간을 두고 기계글로 떨어진다.
     //  서버가 안 되면 기계글로 간다(창이 「AI 가 다시 쓰지 못했어요」로 밝힌다) — 단추가 아무 일도 안 하는 것보다 낫다.
     //  ★미리 만들기(마우스 올리면 호출)는 뺐다 — 원문을 고친 뒤에도 옛 글이 남는 구멍(리뷰 지적)이 있었고,
@@ -368,7 +430,7 @@ export function HistoryPanel({
         ? { comment: c, loading: false, text: aiText ?? 기계글, source: resolveKakaoSource(true, aiText) }
         : cur,
     );
-  }, [buildKakaoReport]);
+  }, [buildKakaoReport, canBuildKakao]);
   const closeKakao = useCallback(() => {
     kakaoSeqRef.current += 1; // 닫은 뒤 도착하는 응답을 무효로
     setKakaoDialog(null);
@@ -690,6 +752,14 @@ export function HistoryPanel({
       setDraft("");
       if (draftId) clearDraft(draftId);
       textareaRef.current?.focus();
+      if (onSent) {
+        try {
+          await onSent(composed);
+        } catch (err) {
+          // 히스토리는 이미 저장됐다 — 뒤따르는 일(예: 통화 예약)이 실패해도 저장을 되돌리지 않는다.
+          console.error("onSent failed after comment save:", err);
+        }
+      }
     } catch (err) {
       // ★전에는 기록만 남기고 사용자에게 아무 안내가 없었다 — 저장된 줄 알고 창을 닫았다.
       console.error("Failed to send comment:", err);
@@ -1005,7 +1075,7 @@ export function HistoryPanel({
                 <path d="M2 3h12v8a1 1 0 01-1 1H5l-3 3V3z" stroke="currentColor" strokeWidth="1.5" className="text-wedly-muted" />
               </svg>
             </div>
-            <p className="text-[13px] text-wedly-muted">아직 히스토리가 없습니다</p>
+            <p className="text-[13px] text-wedly-muted">{emptyText ?? "아직 히스토리가 없습니다"}</p>
           </div>
         ) : (
           sorted.map((c) => {
@@ -1013,6 +1083,8 @@ export function HistoryPanel({
             const isCopied = copiedId === c.id;
             // R9: parseCommentBody for rendering
             const bodyParts = parseCommentBody(c.text);
+            // 합친 히스토리가 이름 뒤에 달 딱지(없으면 null)
+            const extraBadges = itemBadges ? itemBadges(c) : null;
             // R9 본문 조각 — 정리 카드의 「원본 펼침」과 기존 렌더가 **같은 것**을 쓰게 한 번만 만든다.
             const bodyNodes = bodyParts.map((part, pi) =>
               part.type === "image" ? (
@@ -1041,6 +1113,10 @@ export function HistoryPanel({
                     {c.name.charAt(0)}
                   </div>
                   <span className="text-[12px] font-medium text-wedly-t1">{c.name}</span>
+                  {/* 합친 히스토리의 분야 딱지 — 이름 바로 뒤, 출처 딱지 앞. 없으면 묶음 요소도 안 그린다. */}
+                  {extraBadges !== null && extraBadges !== undefined && (
+                    <span className="inline-flex items-center gap-1" data-history-badges="">{extraBadges}</span>
+                  )}
                   {/* R8: sourceBadge.isForeign + sourceBadge.label, same CSS classes */}
                   {sourceBadge.isForeign(c.source) && (
                     <span
@@ -1056,7 +1132,7 @@ export function HistoryPanel({
                   </span>
                   <div className="ml-auto inline-flex items-center gap-1.5">
                     <div className="inline-flex items-center gap-1 opacity-0 group-hover/comment:opacity-100 focus-within:opacity-100 transition">
-                    {!locked && canEditOrDelete(c) && editingCommentId !== c.id && (
+                    {!locked && canEditOrDelete(c) && (canModifyItem ? canModifyItem(c) : true) && editingCommentId !== c.id && (
                       <>
                         <button
                           onClick={() => startEdit(c)}
@@ -1070,7 +1146,7 @@ export function HistoryPanel({
                           <span>수정</span>
                         </button>
                         <button
-                          onClick={() => handleDeleteComment(c.id)}
+                          onClick={() => handleDeleteComment(c)}
                           title="히스토리 삭제"
                           aria-label="히스토리 삭제"
                           className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] text-wedly-t2 hover:text-wedly-red-ink hover:bg-wedly-bg-red transition"
@@ -1214,6 +1290,10 @@ export function HistoryPanel({
       {/* Composer — readOnly(보기전용)이면 작성칸 숨김 (노션 3867b6a9·하이브 정부지원금) */}
       {!locked && (
       <div className="border-t border-wedly-bd/60 px-4 py-3">
+        {/* 합친 히스토리의 「기록할 곳」 고르기 줄 — 작성칸 맨 위(붙여넣은 이미지·입력칸보다 위) */}
+        {composerTop !== null && composerTop !== undefined && (
+          <div className="mb-2" data-history-composer-top="">{composerTop}</div>
+        )}
         {/* R9: image preview strip — only when enableImagePaste and images present */}
         {enableImagePaste && pastedImages.length > 0 && (
           <div className="flex flex-wrap gap-2 mb-2">
@@ -1246,9 +1326,10 @@ export function HistoryPanel({
             // R9: onPaste active only when enableImagePaste
             onPaste={enableImagePaste ? handlePaste : undefined}
             // R9: placeholder appends image hint when enableImagePaste
-            placeholder={enableImagePaste
+            // 앱이 안내문을 주면 그 글이 먼저다
+            placeholder={composerPlaceholder ?? (enableImagePaste
               ? "히스토리를 입력하세요... (Enter로 등록) · 이미지 Ctrl+V로 붙여넣기"
-              : "히스토리를 입력하세요... (Enter로 등록)"}
+              : "히스토리를 입력하세요... (Enter로 등록)")}
             rows={2}
             className="flex-1 px-3 py-2 text-[16px] sm:text-[13px] border border-wedly-bd rounded-lg resize-none outline-none focus:ring-2 focus:ring-wedly-accent/20 focus:border-wedly-accent min-h-[96px] max-h-[320px] leading-relaxed overflow-y-auto"
           />
@@ -1261,7 +1342,15 @@ export function HistoryPanel({
             {uploading ? "업로드..." : sending ? "..." : "등록"}
           </button>
         </div>
+        {composerExtra ? <div className="mt-2">{composerExtra}</div> : null}
       </div>
+      )}
+
+      {/* 보기 전용 안내 — 작성칸 자리에. 불러오기 실패로 잠긴 때는 위 빨간 안내가 이미 있어 그리지 않는다. */}
+      {readOnly && !lockedByLoadError && readOnlyNotice !== null && readOnlyNotice !== undefined && (
+        <div className="border-t border-wedly-bd/60 px-4 py-3 text-[12px] text-wedly-t2 break-keep" data-history-readonly-notice="">
+          {readOnlyNotice}
+        </div>
       )}
 
       {/* 카테고리 숨김 관리 모달 — 보임/숨김 토글 표 */}
