@@ -430,3 +430,60 @@ describe("HistoryPanel — 합친 히스토리용 선택 속성", () => {
     expect(opts).toEqual({ title: "분야 기록 삭제", danger: true });
   });
 });
+
+// ── 카톡 보고문을 기록별로 판정하는 속성(NO.847 S5b) ──
+// 통로(buildKakaoReport)가 있어도 어떤 기록은 서버 보고문을 못 만든다 — 그 기록만 기계로 다듬은 글을 바로 보인다.
+
+type BuildKakaoReport = NonNullable<Props["buildKakaoReport"]>;
+type CanBuildKakao = NonNullable<Props["canBuildKakao"]>;
+
+const KAKAO = 'button[aria-label="카톡 보고문 보기"]';
+const AI_FAILED_NOTICE = "AI 가 다시 쓰지 못해";
+const reportBox = () => must(q('textarea[aria-label="보고문"]'), "카톡 보고문 글상자") as HTMLTextAreaElement;
+
+describe("HistoryPanel — 카톡 보고문 기록별 판정(canBuildKakao)", () => {
+  it("canBuildKakao 가 거짓인 기록은 buildKakaoReport 를 부르지 않고 기계로 다듬은 글이 바로 보이며 「AI 가 다시 쓰지 못해」 안내가 없다", async () => {
+    const s = makeServer([MINE, OTHER]);
+    const buildKakaoReport = vi.fn<BuildKakaoReport>(async () => "서버가 만든 보고문");
+    const canBuildKakao = vi.fn<CanBuildKakao>((c) => c.id === OTHER.id);
+    await render(s.adapter, { buildKakaoReport, canBuildKakao });
+
+    await click(itemOf(MINE.text).querySelector(KAKAO), "내 기록의 카톡 단추");
+
+    expect(canBuildKakao).toHaveBeenCalledWith(MINE);
+    expect(buildKakaoReport).toHaveBeenCalledTimes(0);
+    // 만드는 중 화면이 아니라 바로 기계로 다듬은 글이다.
+    expect(reportBox().value).toContain(MINE.text);
+    expect(container.textContent).not.toContain(AI_FAILED_NOTICE);
+    expect(container.textContent).toContain("기록을 그대로 정리했어요.");
+  });
+
+  it("canBuildKakao 가 참인 기록은 buildKakaoReport 가 그 기록으로 1번 불리고 돌려준 글이 보인다", async () => {
+    const s = makeServer([MINE, OTHER]);
+    const buildKakaoReport = vi.fn<BuildKakaoReport>(async () => "서버가 만든 보고문");
+    const canBuildKakao = vi.fn<CanBuildKakao>((c) => c.id === OTHER.id);
+    await render(s.adapter, { buildKakaoReport, canBuildKakao });
+
+    await click(itemOf(OTHER.text).querySelector(KAKAO), "동료 기록의 카톡 단추");
+
+    expect(buildKakaoReport).toHaveBeenCalledTimes(1);
+    expect(buildKakaoReport).toHaveBeenCalledWith(OTHER);
+    expect(reportBox().value).toBe("서버가 만든 보고문");
+    expect(container.textContent).not.toContain(AI_FAILED_NOTICE);
+  });
+
+  it("canBuildKakao 를 안 주면 지금처럼 buildKakaoReport 가 1번 불리고, 실패하면 「AI 가 다시 쓰지 못해」 안내가 뜬다", async () => {
+    const s = makeServer([MINE]);
+    const buildKakaoReport = vi.fn<BuildKakaoReport>(async () => {
+      throw new Error("서버가 못 만듦");
+    });
+    await render(s.adapter, { buildKakaoReport });
+
+    await click(itemOf(MINE.text).querySelector(KAKAO), "내 기록의 카톡 단추");
+
+    expect(buildKakaoReport).toHaveBeenCalledTimes(1);
+    expect(buildKakaoReport).toHaveBeenCalledWith(MINE);
+    expect(reportBox().value).toContain(MINE.text);
+    expect(container.textContent).toContain(AI_FAILED_NOTICE);
+  });
+});
