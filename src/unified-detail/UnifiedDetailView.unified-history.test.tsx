@@ -811,6 +811,25 @@ describe("UnifiedDetailView — 통합 「히스토리」·「파일」 위 탭"
     expect(lastProps().sources).not.toBe(failed);
   });
 
+  it("18. 상세가 「못 찾음」(loadDomainRows 가 null)이어도 「히스토리」 탭은 영원히 돌지 않고 빈 줄로 열린다", async () => {
+    // 못 찾음은 실패가 아니다(rowsLoadFailed 가 아님) — 통합이 꺼진 옛 길은 같은 상태에서 빈 줄로 동작한다.
+    const seen = newSeen();
+    const h = await mountView(buildAdapter({ unified: spyConfig(seen), loadDomainRows: async () => null }));
+
+    await click(pill(h.container, "history"));
+    await settle();
+
+    expect(spinnerCount(h.container)).toBe(0);
+    expect(h.container.textContent ?? "").not.toContain("불러오는 중...");
+    expect(fakeCount(h.container)).toBe(1);
+    // 행이 하나도 없어도 연결부는 만들어진다. 자기 분야는 행이 없으면 빠지는 게 원래 규칙이라 나머지 분야만 남는다.
+    expect(fakeHistory(h.container).getAttribute("data-keys")).toBe(GROUP_KEYS.filter((k) => k !== OWN_DOMAIN).join(","));
+    expect(seen.ctx?.rows).toEqual([]);
+    expect(seen.ctx?.allRows).toEqual([]);
+    expect(seen.ctx?.rowsLoadFailed).toBe(false);
+    expect(seen.ctx?.currentUserName).toBe("테스터");
+  });
+
   it("관리자 「탭 편집」 모드에서도 두 알약은 자리를 지키고 편집 대상이 아니다", async () => {
     const h = await mountView(buildAdapter({ unified: {} }), { layout: "compact", admin: true });
 

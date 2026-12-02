@@ -4231,8 +4231,10 @@ export default function UnifiedDetailView({
   // 저장할 때마다 상세가 조용히 다시 읽혀 행 객체가 바뀌는데, 그때마다 새로 만들면 목록을 처음부터 다시 읽고 입력 중 상태가 흔들린다.
   // 행을 못 불러온 동안 만든 연결부가 읽기 전용·실패 상태로 남지 않게 rowsLoadFailed 는 넣는다.
   // 대상이 막 바뀐 렌더(detailStateOwner 가 아직 옛것)에서는 detail 이 옛 회사 것이라 만들지 않는다.
+  // 상세가 「못 찾음」(loadDomainRows 가 null — 실패 아님)으로 끝나도 불러오기가 끝났으면(!loading) 빈 줄로 만든다.
+  // 전에는 detail 이 있어야만 만들어 그 경우 「히스토리」 탭이 영원히 Spinner 였다. 통합이 꺼진 옛 길은 rowsOfGroup(null)=[] 로 동작한다.
   let historySig: string | null = null;
-  if (unifiedCfg && unifiedOn && detail && userName !== null && detailStateOwner === detailOwner) {
+  if (unifiedCfg && unifiedOn && (detail || !loading) && userName !== null && detailStateOwner === detailOwner) {
     historySig = JSON.stringify([
       entryId,
       normalizeBizno(row["15사업자번호"]),
@@ -4255,7 +4257,7 @@ export default function UnifiedDetailView({
   if (historySig === null) {
     // 꺼졌거나 상세·이름이 아직 없다 — 옛 연결부를 비워, 다시 준비되면 새로 만든다(대상·어댑터가 바뀐 경우 포함).
     if (historyBuilt !== null) setHistoryBuilt(null);
-  } else if (historyBuilt?.sig !== historySig && unifiedCfg && detail && userName !== null) {
+  } else if (historyBuilt?.sig !== historySig && unifiedCfg && (detail || !loading) && userName !== null) {
     // 위 서명 조건과 같다 — 타입이 좁혀지도록 다시 적었다.
     setHistoryBuilt({
       sig: historySig,
@@ -4263,7 +4265,7 @@ export default function UnifiedDetailView({
         groups: visibleGroups,
         customIds: customIdSet,
         rowsOf: (g) => rowsOfGroup(detail, g),
-        allRows: Array.isArray(detail.domainRows) ? detail.domainRows : [],
+        allRows: detail && Array.isArray(detail.domainRows) ? detail.domainRows : [],
         primaryRow: row as Record<string, unknown>,
         entryId,
         isAdmin,
