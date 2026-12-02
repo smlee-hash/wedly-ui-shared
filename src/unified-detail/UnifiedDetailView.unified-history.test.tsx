@@ -858,5 +858,21 @@ describe("UnifiedDetailView(하이브) — 통합 「히스토리」 위 탭", (
 
       expect(savedTexts(saveOwnField)).toEqual(["B 의 메모", "A 의 새 메모"]);
     });
+
+    it("22-3 같은 업체 행이 바뀐 뒤 다른 업체 행이 와도, 처음 만든 연결부의 getPrimaryRow() 는 그 업체의 마지막 행을 돌려준다", async () => {
+      const adapter = buildAdapter({ unified: UNIFIED, loadDomainRows: async () => null });
+      const h = await mountView(adapter);
+      await click(unifiedPill(h.container));
+      const built = builderProbe.inputs[0];
+      expect(built?.entryId).toBe("row-1");
+
+      // 다른 직원 메모가 든 같은 업체의 새 행 → 이어서 다른 업체 행. 그 사이 이 연결부가 행을 읽은 적은 없다.
+      const withB = rowWithB();
+      await h.rerenderWithRow(adapter, withB);
+      const other = { ...B_MEMO, id: "x-1", name: "직원 X", text: "남의 메모" };
+      await h.rerenderWithRow(adapter, makeRow({ _id: "row-2", [FIELD]: JSON.stringify([other]) }));
+
+      expect(built?.getPrimaryRow?.()).toBe(withB);
+    });
   });
 });
