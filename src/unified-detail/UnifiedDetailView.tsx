@@ -2769,6 +2769,11 @@ export default function UnifiedDetailView({
   // 사업자번호 없는 분야가 방금 저장한 히스토리 칸 값 — 연결부는 저장 뒤 다시 만들지 않으므로 여기에 기억한다.
   // 열쇠에 entryId 가 들어가 회사가 바뀌어도 섞이지 않으니 비우지 않는다.
   const ownFieldCacheRef = useRef(new Map<string, { base: unknown; written: string }>());
+  // 지금 화면의 행. 사업자번호 없는 분야의 연결부는 저장마다 다시 만들지 않으므로(아래 서명), 만들 때 받은 행이 아니라
+  // 이 ref 로 지금 행을 읽는다 — 상위 화면이 다른 직원의 메모가 든 새 행을 넘겨도 그 메모를 지우지 않게.
+  // 아래 연결부를 만드는 같은 렌더에서도 새 행을 보도록 렌더 중에 담는다(위 detailOwnerRef 와 같은 방식).
+  const latestRowRef = useRef(row);
+  latestRowRef.current = row;
 
   // ── 통합 히스토리: 분야 연결부 목록 ──
   // 서명(아래 글자)이 바뀔 때만 다시 만든다. 저장할 때마다 상세가 조용히 다시 읽혀 행 객체가 바뀌는데,
@@ -2795,6 +2800,7 @@ export default function UnifiedDetailView({
           rowsOf: (g) => rowsOfGroup(detail, g),
           allRows: detail && Array.isArray(detail.domainRows) ? detail.domainRows : [],
           primaryRow: row,
+          getPrimaryRow: () => latestRowRef.current,
           entryId,
           isAdmin,
           currentUserName: userName,

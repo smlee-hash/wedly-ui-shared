@@ -124,8 +124,8 @@ function makeDetail(comments: unknown[] = []): CustomerDetailLite {
   };
 }
 
-function makeRow(): RowData {
-  return { _id: "row-1", "02상호명": "가상 주식회사", "03대표자명": "가상 대표" } as unknown as RowData;
+function makeRow(extra: Record<string, unknown> = {}): RowData {
+  return { _id: "row-1", "02상호명": "가상 주식회사", "03대표자명": "가상 대표", ...extra } as unknown as RowData;
 }
 
 type TabCfg = {
@@ -250,9 +250,9 @@ async function mountView(adapter: UnifiedDetailAdapter, opts: MountOpts = {}) {
   mounted.push({ root, container });
   // 행 객체는 한 번만 만든다 — 다시 그릴 때마다 새 행이 들어가면 시험이 보려는 것과 다른 일이 일어난다.
   const row = makeRow();
-  const view = (a: UnifiedDetailAdapter, o: MountOpts) => (
+  const view = (a: UnifiedDetailAdapter, o: MountOpts, r: RowData = row) => (
     <UnifiedDetailView
-      row={row}
+      row={r}
       onClose={() => {}}
       adapter={a}
       initialView={o.initialView}
@@ -270,7 +270,14 @@ async function mountView(adapter: UnifiedDetailAdapter, opts: MountOpts = {}) {
     });
     await settle();
   };
-  return { container, rerender };
+  // 같은 회사의 새 행(다른 직원이 저장한 값이 든 행)이 상위 화면에서 내려오는 경우.
+  const rerenderWithRow = async (a: UnifiedDetailAdapter, nextRow: RowData, o: MountOpts = opts) => {
+    await act(async () => {
+      root.render(view(a, o, nextRow));
+    });
+    await settle();
+  };
+  return { container, rerender, rerenderWithRow };
 }
 
 async function click(el: Element | undefined | null) {
@@ -783,5 +790,73 @@ describe("UnifiedDetailView(하이브) — 통합 「히스토리」 위 탭", (
     const last = builderProbe.inputs[builderProbe.inputs.length - 1];
     expect(last.allRows).toEqual([]);
     expect(last.rowsLoadFailed).toBe(false);
+  });
+
+  // 사업자번호가 빈 회사의 분야 기록은 행 칸(uc:<분야>:_history)에 저장된다. 연결부는 저장마다 다시 만들지 않으므로
+  // 상위 화면이 다른 직원의 메모가 담긴 새 행을 넘겨도 옛 행을 읽다가 그 메모를 지워 버리던 결함을 막는다.
+  describe("22 사업자번호 없는 회사 — 새 행이 와도 다른 직원의 메모를 지우지 않는다", () => {
+    const SUBSIDY = "government-subsidy";
+    const FIELD = `uc:${SUBSIDY}:_history`;
+    const B_MEMO = {
+      id: "b-1",
+      name: "직원 B",
+      text: "B 의 메모",
+      createdAt: "2026-12-02T00:00:00.000Z",
+      source: "erp",
+    };
+    const rowWithB = () => makeRow({ [FIELD]: JSON.stringify([B_MEMO]) });
+    const savedTexts = (saveOwnField: ReturnType<typeof vi.fn<UnifiedDetailApi["saveOwnField"]>>) => {
+      expect(saveOwnField).toHaveBeenCalledTimes(1);
+      expect(saveOwnField.mock.calls[0]?.[0]).toBe("row-1");
+      expect(saveOwnField.mock.calls[0]?.[1]).toBe(FIELD);
+      return (JSON.parse(String(saveOwnField.mock.calls[0]?.[2])) as Array<{ text: string }>).map((c) => c.text);
+    };
+    const subsidySource = () => {
+      const found = probe.latestSources?.find((s) => s.key === SUBSIDY);
+      if (!found) throw new Error("정부지원금 연결부가 없음");
+      return found;
+    };
+
+    it("22-1 새 행이 온 뒤 분야 기록을 읽고 메모를 등록하면 B 의 메모와 새 메모가 둘 다 저장된다", async () => {
+      const saveOwnField = vi.fn<UnifiedDetailApi["saveOwnField"]>(async () => {});
+      const adapter = buildAdapter({ unified: UNIFIED, loadDomainRows: async () => null, saveOwnField });
+      const h = await mountView(adapter);
+      await click(unifiedPill(h.container));
+      const before = probe.latestSources;
+
+      // 같은 회사의 새 행 — 연결부는 다시 만들어지지 않는다(저장 때마다 다시 읽는 일을 막으려고 그 칸은 서명에서 뺀다).
+      await h.rerenderWithRow(adapter, rowWithB());
+      expect(probe.latestSources).toBe(before);
+
+      const source = subsidySource();
+      await act(async () => {
+        const { comments } = await source.adapter.fetch();
+        expect(comments.map((c) => c.text)).toEqual(["B 의 메모"]);
+      });
+      await act(async () => {
+        await source.adapter.create({ text: "A 의 새 메모" });
+      });
+
+      expect(savedTexts(saveOwnField)).toEqual(["B 의 메모", "A 의 새 메모"]);
+    });
+
+    it("22-2 탭을 먼저 열어 읽어 둔 뒤 새 행이 와도, 저장은 마지막으로 읽은 목록이 아니라 지금 행 위에 쓴다", async () => {
+      const saveOwnField = vi.fn<UnifiedDetailApi["saveOwnField"]>(async () => {});
+      const adapter = buildAdapter({ unified: UNIFIED, loadDomainRows: async () => null, saveOwnField });
+      const h = await mountView(adapter);
+      await click(unifiedPill(h.container));
+      const source = subsidySource();
+      await act(async () => {
+        const { comments } = await source.adapter.fetch();
+        expect(comments).toEqual([]);
+      });
+
+      await h.rerenderWithRow(adapter, rowWithB());
+      await act(async () => {
+        await source.adapter.create({ text: "A 의 새 메모" });
+      });
+
+      expect(savedTexts(saveOwnField)).toEqual(["B 의 메모", "A 의 새 메모"]);
+    });
   });
 });

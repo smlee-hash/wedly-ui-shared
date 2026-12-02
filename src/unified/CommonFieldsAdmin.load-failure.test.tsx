@@ -213,3 +213,172 @@ describe("CommonFieldsAdmin — 직접 추가 칸 목록을 못 불러왔을 때
     expect(saved.map((d) => d.label)).toEqual(["기존 비고", "새 칸"]);
   });
 });
+
+// 저장 직전에 서버의 최신 칸 목록을 다시 읽는다 — 관리 창이 두 개 열려 있거나 다시 읽기가 도는 중이어도
+// 다른 창이 그 사이 더한 칸을 옛 목록으로 통째 덮어 지우지 않는다.
+const SECOND: BasicColDef = { key: "custom_2", label: "두번째창", type: "text", scope: "custom" };
+const GONE_NOTICE = "이미 지워진 칸";
+const editButton = (container: HTMLElement) => container.querySelector<HTMLButtonElement>('button[aria-label="칸 수정"]');
+
+/** 처음 부르면 first, 그 뒤로는 later 를 돌려주는 loadDefs(없으면 마지막 값 반복). */
+function sequentialLoad(first: BasicColDef[], ...later: Array<BasicColDef[] | Error>) {
+  const loadDefs = vi.fn<NonNullable<Props["loadDefs"]>>();
+  loadDefs.mockResolvedValueOnce(first);
+  for (const next of later) {
+    if (next instanceof Error) loadDefs.mockRejectedValueOnce(next);
+    else loadDefs.mockResolvedValueOnce(next);
+  }
+  return loadDefs;
+}
+
+describe("CommonFieldsAdmin — 저장 직전에 최신 칸 목록을 다시 읽는다", () => {
+  it("6 열 때 [기존] 이었어도 저장 직전 다시 읽은 [기존, 두번째창] 위에 「첫번째창」을 더해 저장한다", async () => {
+    const saveDefs = vi.fn<NonNullable<Props["saveDefs"]>>(async () => ({ ok: true }));
+    const loadDefs = sequentialLoad([EXISTING], [EXISTING, SECOND]);
+    const { container } = await mountAdmin({ loadDefs, saveDefs });
+    expect(text(container)).not.toContain("두번째창");
+
+    await typeInto(nameInput(container), "첫번째창");
+    await click(buttonByText(container, "추가"));
+
+    expect(loadDefs).toHaveBeenCalledTimes(2);
+    expect(saveDefs).toHaveBeenCalledTimes(1);
+    expect(saveDefs.mock.calls[0][0].map((d) => d.label)).toEqual(["기존 비고", "두번째창", "첫번째창"]);
+    // 저장이 끝나면 화면도 합친 목록을 보여 준다.
+    expect(text(container)).toContain("두번째창");
+    expect(text(container)).toContain("첫번째창");
+    expect(text(container)).not.toContain(NOTICE);
+  });
+
+  it("7 열 때는 성공했어도 저장 직전 다시 읽기가 실패하면 저장하지 않고 안내 줄을 보인다", async () => {
+    const saveDefs = vi.fn<NonNullable<Props["saveDefs"]>>(async () => ({ ok: true }));
+    const loadDefs = sequentialLoad([EXISTING], new Error("network"));
+    const { container } = await mountAdmin({ loadDefs, saveDefs });
+    expect(text(container)).not.toContain(NOTICE);
+
+    await typeInto(nameInput(container), "새 칸");
+    await click(buttonByText(container, "추가"));
+
+    expect(saveDefs).not.toHaveBeenCalled();
+    expect(text(container)).toContain("칸 목록을 불러오지 못해");
+    // 기존 칸 목록은 지우지 않고, 이어서 막힌다.
+    expect(text(container)).toContain("기존 비고");
+    expect(buttonByText(container, "추가")?.disabled).toBe(true);
+  });
+
+  it("7-1 다시 읽은 값이 배열이 아니어도 같은 길로 막는다", async () => {
+    const saveDefs = vi.fn<NonNullable<Props["saveDefs"]>>(async () => ({ ok: true }));
+    const loadDefs = vi.fn<NonNullable<Props["loadDefs"]>>();
+    loadDefs.mockResolvedValueOnce([EXISTING]);
+    loadDefs.mockResolvedValueOnce(null as unknown as BasicColDef[]);
+    const { container } = await mountAdmin({ loadDefs, saveDefs });
+
+    await typeInto(nameInput(container), "새 칸");
+    await click(buttonByText(container, "추가"));
+
+    expect(saveDefs).not.toHaveBeenCalled();
+    expect(text(container)).toContain("칸 목록을 불러오지 못해");
+  });
+
+  it("8 수정 중인 칸이 저장 직전 다시 읽은 목록에 없으면 저장하지 않고 「이미 지워진 칸」 안내를 보인다", async () => {
+    const saveDefs = vi.fn<NonNullable<Props["saveDefs"]>>(async () => ({ ok: true }));
+    const loadDefs = sequentialLoad([EXISTING], [SECOND]);
+    const { container } = await mountAdmin({ loadDefs, saveDefs, canManageCommon: true });
+
+    await click(editButton(container));
+    await typeInto(nameInput(container), "고친 이름");
+    await click(buttonByText(container, "저장"));
+
+    expect(saveDefs).not.toHaveBeenCalled();
+    expect(text(container)).toContain(GONE_NOTICE);
+    // 다시 읽은 목록으로 화면을 맞춘다(지워진 칸은 사라지고 새로 생긴 칸이 보인다).
+    expect(text(container)).not.toContain("기존 비고");
+    expect(text(container)).toContain("두번째창");
+  });
+
+  it("8-1 수정 저장은 다시 읽은 목록의 그 칸 위에 이름만 바꿔 저장하고, 그 사이 더해진 다른 칸을 지우지 않는다", async () => {
+    const saveDefs = vi.fn<NonNullable<Props["saveDefs"]>>(async () => ({ ok: true }));
+    const loadDefs = sequentialLoad([EXISTING], [EXISTING, SECOND]);
+    const { container } = await mountAdmin({ loadDefs, saveDefs, canManageCommon: true });
+
+    await click(editButton(container));
+    await typeInto(nameInput(container), "고친 이름");
+    await click(buttonByText(container, "저장"));
+
+    expect(saveDefs).toHaveBeenCalledTimes(1);
+    expect(saveDefs.mock.calls[0][0].map((d) => [d.key, d.label])).toEqual([
+      ["custom_1", "고친 이름"],
+      ["custom_2", "두번째창"],
+    ]);
+  });
+
+  it("9 삭제는 다시 읽은 목록에서 그 칸만 빼고 그 사이 더해진 칸을 남긴다", async () => {
+    const saveDefs = vi.fn<NonNullable<Props["saveDefs"]>>(async () => ({ ok: true }));
+    const loadDefs = sequentialLoad([EXISTING], [EXISTING, SECOND]);
+    vi.stubGlobal("confirm", () => true);
+    try {
+      const { container } = await mountAdmin({ loadDefs, saveDefs, canManageCommon: true });
+
+      await click(buttonByText(container, "삭제"));
+
+      expect(saveDefs).toHaveBeenCalledTimes(1);
+      expect(saveDefs.mock.calls[0][0].map((d) => d.label)).toEqual(["두번째창"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("10 공통↔커스텀 이동은 다시 읽은 목록 위에서 하고, 그 칸이 이미 지워졌으면 저장하지 않고 안내한다", async () => {
+    const saveDefs = vi.fn<NonNullable<Props["saveDefs"]>>(async () => ({ ok: true }));
+    const moved = await mountAdmin({
+      loadDefs: sequentialLoad([EXISTING], [EXISTING, SECOND]),
+      saveDefs,
+      canManageCommon: true,
+    });
+
+    await click(moveToCommonButton(moved.container));
+
+    expect(saveDefs).toHaveBeenCalledTimes(1);
+    expect(saveDefs.mock.calls[0][0].map((d) => [d.label, d.scope])).toEqual([
+      ["기존 비고", "common"],
+      ["두번째창", "custom"],
+    ]);
+
+    const gone = await mountAdmin({
+      loadDefs: sequentialLoad([EXISTING], [SECOND]),
+      saveDefs,
+      canManageCommon: true,
+    });
+    await click(moveToCommonButton(gone.container));
+
+    expect(saveDefs).toHaveBeenCalledTimes(1); // 앞 호출 한 번뿐
+    expect(text(gone.container)).toContain(GONE_NOTICE);
+  });
+
+  it("11 「표에서 칸 불러오기」는 다시 읽은 목록에 이미 있는 칸이면 저장하지 않고 「이미 추가된 칸입니다.」를 보인다", async () => {
+    const saveDefs = vi.fn<NonNullable<Props["saveDefs"]>>(async () => ({ ok: true }));
+    const alreadyAdded: BasicColDef = { key: TABLE_COL.key, label: "다른 창에서 추가한 이름", type: "text", scope: "custom" };
+    const loadDefs = sequentialLoad([EXISTING], [EXISTING, alreadyAdded]);
+    const { container } = await mountAdmin({ loadDefs, saveDefs, ownColumns: [TABLE_COL] });
+
+    await click(buttonByText(container, "＋ 표에서 칸 불러오기"));
+    const candidate = Array.from(container.querySelectorAll("button")).find((b) => (b.textContent ?? "").includes("표에 있는 칸"));
+    await click(candidate);
+
+    expect(saveDefs).not.toHaveBeenCalled();
+    expect(text(container)).toContain("이미 추가된 칸입니다.");
+  });
+
+  it("11-1 「표에서 칸 불러오기」는 다시 읽은 목록 위에 그 칸을 더해 저장한다", async () => {
+    const saveDefs = vi.fn<NonNullable<Props["saveDefs"]>>(async () => ({ ok: true }));
+    const loadDefs = sequentialLoad([EXISTING], [EXISTING, SECOND]);
+    const { container } = await mountAdmin({ loadDefs, saveDefs, ownColumns: [TABLE_COL] });
+
+    await click(buttonByText(container, "＋ 표에서 칸 불러오기"));
+    const candidate = Array.from(container.querySelectorAll("button")).find((b) => (b.textContent ?? "").includes("표에 있는 칸"));
+    await click(candidate);
+
+    expect(saveDefs).toHaveBeenCalledTimes(1);
+    expect(saveDefs.mock.calls[0][0].map((d) => d.label)).toEqual(["기존 비고", "두번째창", "표에 있는 칸"]);
+  });
+});

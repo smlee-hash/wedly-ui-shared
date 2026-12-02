@@ -31,6 +31,12 @@ export type DetailHistorySourcesInput = {
   rowsOf: (group: DomainGroup) => DomainRowLite[];
   allRows: DomainRowLite[];
   primaryRow: Record<string, unknown>;
+  /**
+   * 지금 화면이 들고 있는 행을 돌려준다(없으면 primaryRow). 사업자번호 없는 분야는 행의 히스토리 칸에 저장하는데,
+   * 연결부는 저장마다 다시 만들지 않아 만들 때 받은 행만 읽으면 그 뒤 다른 직원이 더한 글을 못 보고 덮어 지운다.
+   * 읽을 때마다 이 함수로 지금 행을 본다. 사업자번호 판정·앱 연결부에 넘기는 primaryRow 는 만들 때 값 그대로다.
+   */
+  getPrimaryRow?: () => Record<string, unknown>;
   entryId: string;
   isAdmin: boolean;
   currentUserName: string;
@@ -72,6 +78,7 @@ export function buildDetailHistorySources(input: DetailHistorySourcesInput): Det
     rowsOf,
     allRows,
     primaryRow,
+    getPrimaryRow,
     entryId,
     isAdmin,
     currentUserName,
@@ -83,6 +90,8 @@ export function buildDetailHistorySources(input: DetailHistorySourcesInput): Det
     fetchImpl,
     ownFieldCache,
   } = input;
+  // 사업자번호 없는 분야가 읽는 「지금 행」 — 연결부를 다시 만들지 않아도 최신 행을 본다.
+  const currentRow = (): Record<string, unknown> => (getPrimaryRow ? getPrimaryRow() : primaryRow);
   const readOnlyKeys = new Set(config.readOnlyGroups ?? []);
   const ownSource = config.ownSource ?? "erp";
   const bizno = normalizeBizno(primaryRow["15사업자번호"]);
@@ -143,10 +152,11 @@ export function buildDetailHistorySources(input: DetailHistorySourcesInput): Det
     const cacheKey = `${entryId ?? ""}|${field}`;
     // 행이 아직 새로 안 왔으면(저장할 때 본 행 값 그대로) 방금 저장한 값을, 행이 새로 왔으면 행 값을 믿고 기억을 버린다.
     const readOwn = (): unknown => {
+      const now = currentRow()[field];
       const hit = ownFieldCache?.get(cacheKey);
-      if (hit && Object.is(primaryRow[field], hit.base)) return hit.written;
+      if (hit && Object.is(now, hit.base)) return hit.written;
       if (hit) ownFieldCache?.delete(cacheKey);
-      return primaryRow[field];
+      return now;
     };
     const fallback = parseHistoryValue(bizno ? primaryRow[field] : readOwn());
     const io = bizno
@@ -163,7 +173,7 @@ export function buildDetailHistorySources(input: DetailHistorySourcesInput): Det
             if (!entryId) throw makePersistError("server", "저장 대상을 찾지 못했습니다.");
             await adapter.api.saveOwnField(entryId, field, json);
             // 저장이 성공한 뒤에만 기억한다 — 실패하면 기억하지 않는다.
-            ownFieldCache?.set(cacheKey, { base: primaryRow[field], written: json });
+            ownFieldCache?.set(cacheKey, { base: currentRow()[field], written: json });
             onSaved();
           },
         });

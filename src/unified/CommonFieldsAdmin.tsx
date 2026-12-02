@@ -32,6 +32,8 @@ import {
 const norm = (s: string) => (s || "").replace(/\s+/g, "").toLowerCase();
 const isProtected = (label: string) => PROTECTED_FROM_HIDE.some((p) => norm(p) === norm(label));
 const typeLabel = (t: string) => BASIC_COL_TYPE_CHOICES.find((c) => c.value === t)?.label ?? t;
+// 저장 직전에 다시 읽은 최신 목록에 그 칸이 없을 때(다른 창에서 지움) 보여 줄 안내.
+const DEF_GONE_MESSAGE = "다른 곳에서 이미 지워진 칸입니다. 창을 닫았다가 다시 열어 주세요.";
 
 type ManagedItem = {
   label: string;
@@ -251,23 +253,44 @@ export function CommonFieldsAdmin({
   }, [defs, override, hidden, appSpecificLabels]);
 
   // 직접 추가 칸 저장 — 성공 시 서버가 scope→공통 인식 동기화하므로 override 를 다시 불러와 배지·섹션을 맞춘다.
-  const persistDefs = async (next: BasicColDef[]): Promise<boolean> => {
-    if (!saveDefs || defsLoadFailed) return false;
+  // saveDefs 는 전체 목록을 통째로 바꾸므로, 화면이 열 때 읽어 둔 목록(defs)으로 만들면 그 뒤 다른 창이 더한 칸을 지운다.
+  // 그래서 저장 직전에 서버의 최신 목록을 다시 읽고(loadDefs), build(최신 목록)가 돌려준 목록을 저장한다.
+  // build 가 글자를 돌려주면 그것을 오류 안내로 보이고 저장하지 않는다.
+  const persistDefs = async (build: (base: BasicColDef[]) => BasicColDef[] | string): Promise<boolean> => {
+    if (!saveDefs || !loadDefs || defsLoadFailed) return false;
     setBusy(true);
     setError(null);
-    const res = await saveDefs(next).catch(() => ({ ok: false, error: "저장 중 오류가 발생했습니다." }));
-    if (res?.ok) {
-      setDefs(next);
-      // 서버가 scope→공통 인식(override)을 막 동기화했으므로, 캐시를 비우고 새로 읽어야 한다.
-      // (fetch 는 캐시가 있으면 옛값을 돌려줘 def 칸 이동이 모달 안에서 즉시 반영 안 됨 — refresh 로 강제 재조회)
-      const o = await refreshCommonFieldsOverride().catch(() => null);
-      if (o) setOverride(o);
-      onChanged?.();
-    } else {
-      setError(res?.error || "저장에 실패했습니다. 다시 시도해 주세요.");
+    try {
+      // 실패(reject)와 배열이 아닌 값은 「못 불러옴」 — 못 불러온 목록으로 저장하면 기존 칸이 지워지므로 저장하지 않는다.
+      const fresh = await new Promise<BasicColDef[]>((resolve) => resolve(loadDefs())).then(
+        (v) => (Array.isArray(v) ? v : null),
+        () => null,
+      );
+      if (!fresh) {
+        setDefsLoadFailed(true);
+        return false;
+      }
+      setDefs(fresh);
+      const next = build(fresh);
+      if (typeof next === "string") {
+        setError(next);
+        return false;
+      }
+      const res = await saveDefs(next).catch(() => ({ ok: false, error: "저장 중 오류가 발생했습니다." }));
+      if (res?.ok) {
+        setDefs(next);
+        // 서버가 scope→공통 인식(override)을 막 동기화했으므로, 캐시를 비우고 새로 읽어야 한다.
+        // (fetch 는 캐시가 있으면 옛값을 돌려줘 def 칸 이동이 모달 안에서 즉시 반영 안 됨 — refresh 로 강제 재조회)
+        const o = await refreshCommonFieldsOverride().catch(() => null);
+        if (o) setOverride(o);
+        onChanged?.();
+      } else {
+        setError(res?.error || "저장에 실패했습니다. 다시 시도해 주세요.");
+      }
+      return !!res?.ok;
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
-    return !!res?.ok;
   };
 
   // 한 칸을 공통↔커스텀으로 이동.
@@ -275,7 +298,10 @@ export function CommonFieldsAdmin({
     if (busy) return;
     if (item.def) {
       if (defsLoadFailed) return;
-      await persistDefs(setDefScope(defs, item.def.key, makeCommon ? "common" : "custom"));
+      const key = item.def.key;
+      await persistDefs((base) =>
+        base.some((d) => d.key === key) ? setDefScope(base, key, makeCommon ? "common" : "custom") : DEF_GONE_MESSAGE,
+      );
       return;
     }
     setBusy(true);
@@ -305,7 +331,8 @@ export function CommonFieldsAdmin({
   const handleDelete = async (item: ManagedItem) => {
     if (!item.def || busy || defsLoadFailed) return;
     if (!confirm("이 칸을 삭제하시겠습니까? (모든 사용자에게 적용됩니다)")) return;
-    await persistDefs(removeDef(defs, item.def.key));
+    const key = item.def.key;
+    await persistDefs((base) => removeDef(base, key));
   };
 
   // 커스텀 컬럼 수정 시작 — 현재 값으로 폼을 채운다.
@@ -331,34 +358,41 @@ export function CommonFieldsAdmin({
         : "칸 종류를 바꾸면 이미 입력된 값이 새 형식과 맞지 않을 수 있습니다. 계속하시겠습니까?\n(이미 입력된 값 자체는 지워지지 않습니다.)";
       if (!confirm(msg)) return;
     }
-    const built = buildDefFromForm({
-      key: editingKey,
-      label: editLabel,
-      type: editType,
-      scope: cur.scope ?? "custom",
-      choicesText: editChoicesText,
+    const key = editingKey;
+    // 저장 직전에 다시 읽은 최신 목록 기준으로 만든다 — 그 사이 다른 창이 지운 칸이면 저장하지 않는다.
+    const ok = await persistDefs((base) => {
+      const latest = base.find((d) => d.key === key);
+      if (!latest) { setEditingKey(null); return DEF_GONE_MESSAGE; }
+      const built = buildDefFromForm({
+        key,
+        label: editLabel,
+        type: editType,
+        scope: latest.scope ?? "custom",
+        choicesText: editChoicesText,
+      });
+      // person + 비custom_ 키면 새 독립 키 부여 → 옛 키 def 제거 후 새 키로 추가(빈 칸으로 시작).
+      const def = ensureIndependentPersonKey(built, new Set(base.map((d) => d.key)));
+      return upsertDef(def.key !== key ? removeDef(base, key) : base, def);
     });
-    // person + 비custom_ 키면 새 독립 키 부여 → 옛 키 def 제거 후 새 키로 추가(빈 칸으로 시작).
-    const def = ensureIndependentPersonKey(built, takenKeys);
-    const base = def.key !== editingKey ? removeDef(defs, editingKey) : defs;
-    const ok = await persistDefs(upsertDef(base, def));
     if (ok) setEditingKey(null);
   };
 
-  const takenKeys = useMemo(() => new Set(defs.map((d) => d.key)), [defs]);
   const handleAddFromForm = async () => {
     if (!label.trim() || busy || defsLoadFailed || !saveDefs) return;
-    const key = uniqueColKey(`custom_${Date.now()}`, takenKeys);
-    const def = buildDefFromForm({ key, label, type, scope: "custom", choicesText });
-    const ok = await persistDefs(upsertDef(defs, def));
+    const ok = await persistDefs((base) => {
+      const key = uniqueColKey(`custom_${Date.now()}`, new Set(base.map((d) => d.key)));
+      return upsertDef(base, buildDefFromForm({ key, label, type, scope: "custom", choicesText }));
+    });
     if (ok) { setLabel(""); setType("text"); setChoicesText(""); }
   };
   const handlePull = async (col: { key: string; label: string; type?: string; options?: string[] }) => {
     if (busy || defsLoadFailed || !saveDefs) return;
-    // 표에서 끌어온 칸이 '사람'이면 독립 키를 줘 원본 칸과 값이 얽히지(별칭) 않게 한다.
-    const def = ensureIndependentPersonKey(colDefFromOwnColumn(col, "custom"), takenKeys);
-    if (takenKeys.has(def.key)) { setError("이미 추가된 칸입니다."); return; }
-    const ok = await persistDefs(upsertDef(defs, def));
+    const ok = await persistDefs((base) => {
+      // 표에서 끌어온 칸이 '사람'이면 독립 키를 줘 원본 칸과 값이 얽히지(별칭) 않게 한다.
+      const def = ensureIndependentPersonKey(colDefFromOwnColumn(col, "custom"), new Set(base.map((d) => d.key)));
+      if (base.some((d) => d.key === def.key)) return "이미 추가된 칸입니다.";
+      return upsertDef(base, def);
+    });
     if (ok) setPickOpen(false);
   };
 
