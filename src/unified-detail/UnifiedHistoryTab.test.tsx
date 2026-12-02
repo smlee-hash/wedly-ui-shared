@@ -661,6 +661,19 @@ describe("UnifiedHistoryTab — 쓸 수 없는 분야 단추의 안내", () => {
 });
 
 describe("UnifiedHistoryTab — 고치기·지우기", () => {
+  // 앱이 창을 안 줄 때 탭 안에 뜨는 WEDLY 창 — 제목·안내 글·단추 글을 읽는다.
+  const tabDialog = () => q("[data-history-dialog]");
+  const tabDialogBox = () => must(tabDialog()?.querySelector('[role="dialog"]'), "탭 안 창 상자");
+  const textOfLabel = (attribute: "aria-labelledby" | "aria-describedby") =>
+    must(document.getElementById(must(tabDialogBox().getAttribute(attribute), attribute)), `탭 안 창 ${attribute}`).textContent;
+  const tabDialogTexts = () => ({
+    title: textOfLabel("aria-labelledby"),
+    message: textOfLabel("aria-describedby"),
+    buttons: qAll("button", tabDialogBox()).map((button) => button.textContent),
+  });
+  const tabDialogButton = (label: string) =>
+    must(qAll("button", tabDialogBox()).find((button) => button.textContent === label), `탭 안 창의 「${label}」 단추`);
+
   it("「전체」에서 두 분야 기록의 수정 단추를 누르면 안내 창이 한 번 뜨고, 수정 칸은 안 열리며 어느 분야도 edit 되지 않는다", async () => {
     const set = makeSet();
     await render(set.sources);
@@ -690,17 +703,87 @@ describe("UnifiedHistoryTab — 고치기·지우기", () => {
     expect([set.tax.remove, set.gov.remove, set.cert.remove].map((f) => f.mock.calls.length)).toEqual([0, 0, 0]);
   });
 
-  it("alertDialog 를 안 주면 window.alert 로 같은 글을 보이고 고치지 않는다", async () => {
+  it("alertDialog 를 안 주면 탭 안 창에 같은 제목·글을 보이고 window.alert 는 부르지 않으며 고치지 않는다", async () => {
     const set = makeSet();
     const windowAlert = vi.spyOn(window, "alert").mockImplementation(() => {});
     await render(set.sources, { alertDialog: undefined });
 
     await click(itemOf(SHARED.text).querySelector(EDIT), "두 분야 기록의 수정 단추");
 
-    expect(windowAlert).toHaveBeenCalledTimes(1);
-    expect(windowAlert).toHaveBeenCalledWith(ambiguousModifyMessage(["tax", "gov"], labelOf));
+    expect(tabDialogTexts()).toEqual({
+      title: AMBIGUOUS_MODIFY_TITLE,
+      message: ambiguousModifyMessage(["tax", "gov"], labelOf),
+      buttons: ["확인"],
+    });
+    expect(windowAlert).toHaveBeenCalledTimes(0);
+    // 작성칸 하나만 있다 — 수정 칸(textarea)은 열리지 않았고 어느 분야도 edit 되지 않았다.
     expect(qAll("textarea")).toHaveLength(1);
+    expect([set.tax.edit, set.gov.edit, set.cert.edit].map((f) => f.mock.calls.length)).toEqual([0, 0, 0]);
+
+    await click(tabDialogButton("확인"), "확인 단추");
+    expect(tabDialog()).toBeNull();
     windowAlert.mockRestore();
+  });
+
+  it("confirmDialog 를 안 주면 한 분야 기록의 삭제 단추가 탭 안 창으로 묻고, 취소하면 지우지 않고 「지우기」를 누르면 그 분야만 지운다", async () => {
+    const set = makeSet();
+    const windowConfirm = vi.spyOn(window, "confirm").mockImplementation(() => true);
+    await render(set.sources, { confirmDialog: undefined });
+
+    await click(itemOf(GOV_ONLY.text).querySelector(DELETE), "정부지원금 기록의 삭제 단추");
+
+    expect(tabDialogTexts()).toEqual({
+      title: DOMAIN_DELETE_TITLE,
+      message: "「정부지원금」 히스토리에서 지웁니다. 지운 기록은 되돌릴 수 없습니다.",
+      buttons: ["취소", "지우기"],
+    });
+    expect(windowConfirm).toHaveBeenCalledTimes(0);
+
+    await click(tabDialogButton("취소"), "취소 단추");
+    expect(tabDialog()).toBeNull();
+    expect([set.tax.remove, set.gov.remove, set.cert.remove].map((f) => f.mock.calls.length)).toEqual([0, 0, 0]);
+
+    await click(itemOf(GOV_ONLY.text).querySelector(DELETE), "정부지원금 기록의 삭제 단추");
+    await click(tabDialogButton("지우기"), "지우기 단추");
+
+    expect(tabDialog()).toBeNull();
+    expect(set.gov.remove).toHaveBeenCalledTimes(1);
+    expect([set.tax.remove, set.cert.remove].map((f) => f.mock.calls.length)).toEqual([0, 0]);
+    expect(windowConfirm).toHaveBeenCalledTimes(0);
+    windowConfirm.mockRestore();
+  });
+
+  it("confirmDialog 를 안 줘도 분야 단추에서 두 분야 기록을 지우려 하면 탭 안 창 글이 다른 곳에 남는다고 알린다", async () => {
+    const set = makeSet();
+    await render(set.sources, { confirmDialog: undefined });
+    await click(filterButton("tax"), "경정청구 단추");
+
+    const merged: MergedHistoryItem = { ...SHARED, originalId: SHARED.id, domains: ["tax", "gov"] };
+    await click(itemOf(SHARED.text).querySelector(DELETE), "두 분야 기록의 삭제 단추");
+
+    expect(tabDialogTexts()).toEqual({
+      title: DOMAIN_DELETE_TITLE,
+      message: domainDeleteMessage(merged, "tax", labelOf),
+      buttons: ["취소", "지우기"],
+    });
+
+    await click(tabDialogButton("취소"), "취소 단추");
+    expect(tabDialog()).toBeNull();
+    expect([set.tax.remove, set.gov.remove, set.cert.remove].map((f) => f.mock.calls.length)).toEqual([0, 0, 0]);
+  });
+
+  it("앱이 confirmDialog·alertDialog 를 주면 탭 안 창은 끝까지 나타나지 않는다 — 삭제 확인도 두 분야 안내도 앱 창으로만 간다", async () => {
+    const set = makeSet();
+    await render(set.sources);
+
+    await click(itemOf(GOV_ONLY.text).querySelector(DELETE), "정부지원금 기록의 삭제 단추");
+    expect(confirmDialog).toHaveBeenCalledTimes(1);
+    expect(tabDialog()).toBeNull();
+    expect(set.gov.remove).toHaveBeenCalledTimes(1);
+
+    await click(itemOf(SHARED.text).querySelector(EDIT), "두 분야 기록의 수정 단추");
+    expect(alertDialog).toHaveBeenCalledTimes(1);
+    expect(tabDialog()).toBeNull();
   });
 
   it("「전체」에서도 한 분야에만 있는 기록은 안내 없이 바로 수정 칸이 열리고, 저장하면 그 분야 edit 만 불린다", async () => {

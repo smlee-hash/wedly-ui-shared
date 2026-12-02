@@ -20,6 +20,7 @@ import {
   resolveOwnerDomain,
   type MergedHistoryItem,
 } from "../unified/unified-history";
+import { useHistoryTabDialog } from "./history-tab-dialog";
 import {
   UNIFIED_NO_WRITABLE_MESSAGE,
   createUnifiedHistoryAdapter,
@@ -125,6 +126,11 @@ export function UnifiedHistoryTab({
   onSent,
   foreignWriteHint,
 }: UnifiedHistoryTabProps) {
+  // 앱이 확인·안내 창을 안 주면 탭 안 WEDLY 창을 쓴다 — 브라우저 기본 창은 제목이 없다. 앱 창이 있으면 그것만 부른다.
+  const tabDialog = useHistoryTabDialog();
+  const shownConfirmDialog = confirmDialog ?? tabDialog.confirm;
+  const shownAlertDialog = alertDialog ?? tabDialog.alert;
+
   // 지금 눌린 단추와 사람이 직접 고른 기록할 곳. 처음 눌림은 처음 그릴 때만 읽는다.
   const [filter, setFilter] = useState<string>(() =>
     initialFilter !== undefined &&
@@ -249,9 +255,7 @@ export function UnifiedHistoryTab({
     if (found === null) return false;
     if (found.owner.kind === "domain") return true;
     if (found.owner.kind === "ambiguous") {
-      const message = ambiguousModifyMessage(found.owner.domains, labelOf);
-      if (alertDialog) alertDialog(message, { title: AMBIGUOUS_MODIFY_TITLE });
-      else window.alert(message);
+      shownAlertDialog(ambiguousModifyMessage(found.owner.domains, labelOf), { title: AMBIGUOUS_MODIFY_TITLE });
     }
     return false;
   };
@@ -461,8 +465,8 @@ export function UnifiedHistoryTab({
           pollingIntervalMs={pollingIntervalMs}
           enableImagePaste={enableImagePaste}
           sourceBadge={sourceBadge}
-          confirmDialog={confirmDialog}
-          alertDialog={alertDialog}
+          confirmDialog={shownConfirmDialog}
+          alertDialog={shownAlertDialog}
           draftId={draftId}
           composerExtra={shownComposerExtra}
           hideCategories
@@ -493,6 +497,9 @@ export function UnifiedHistoryTab({
           {toast}
         </div>
       )}
+
+      {/* 탭 안 확인·안내 창 — 알림보다 뒤에 둬서 늘 맨 위에 뜬다. */}
+      {tabDialog.element}
     </div>
   );
 }
