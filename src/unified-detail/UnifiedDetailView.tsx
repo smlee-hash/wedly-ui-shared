@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef, useMemo, type DragEvent } from "react";
+import { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo, type DragEvent } from "react";
 import { type RowData, type UnifiedComment, SectionAdminMenu, DEFAULT_COLUMN_TYPE_OPTIONS, EditableTitle, DraggableFieldsSection, fetchCommonFieldsOverride, refreshCommonFieldsOverride, getCachedCommonOverride, resolveCommonFieldId, type CommonFieldOverride, fetchHiddenBasicColumns, isBasicColumnHidden, subscribeHiddenBasicColumns } from "../index";
 import { type ColumnDef } from "../types/columns";
 import {
@@ -36,11 +36,29 @@ import { applyTabConfig } from "./lib/unified-tab-config";
 import type { BasicRecord, BasicRestoreOriginal } from "./adapter-types";
 import { saveFailureKindOf } from "./adapter-types";
 import type { UnifiedDetailAdapter } from "./adapter-types";
+import { UnifiedHistoryTab, type UnifiedHistoryTabSource } from "./UnifiedHistoryTab";
+import {
+  buildDetailHistorySources,
+  DEFAULT_UNIFIED_SOURCE_BADGE,
+  type DetailHistorySources,
+} from "./lib/detail-history-sources";
+import { getAuthUserName } from "./lib/comment-history-adapter";
+import { ALL_DOMAIN_FILTER } from "../unified/unified-history";
+// 로컬 HistoryPanel 래퍼가 쓰는 timeAgo 와 같은 함수 — "../index" 는 다른 시험이 통째로 바꿔 끼우므로 원본에서 바로 가져온다.
+import { timeAgo } from "../lib/utils";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
 // ─────────────────────────────────────────────────────────────────────────────
 type TopTab = "__basic__" | string; // "__basic__" = 기본정보, else = DomainGroup.key
+
+// 통합 히스토리 탭(NO.847) — 신규 등록의 "__history__" 와 다른 값. "__unified__:" 로 시작하는 탭은 분야 탭이 아니다.
+const UNIFIED_TAB_PREFIX = "__unified__:";
+const UNIFIED_HISTORY_TAB = "__unified__:history";
+// 통합 「파일」 탭 — 기본정보 「파일」 칸의 「더 보기」 팝업과 같은 회사 파일 목록. 이것도 "__unified__:" 로 시작해 분야 탭이 아니다.
+const UNIFIED_FILES_TAB = "__unified__:files";
+// 통합 히스토리를 켰을 때 분야 안에서 숨길 하위 탭 — 매번 새 배열을 만들지 않게 한 번만 둔다.
+const HIDDEN_HISTORY_SUBTABS: string[] = ["history"];
 type SubTab = "history" | "contract" | "settlement" | "refund" | "meetings" | "files"; // 경정청구 분야 하위 탭
 /** 상세창 공용 하위 탭 키인지. 커스텀 패널이 돌려주는 값을 그대로 믿지 않으려고 쓴다. */
 function isSubTabKey(v: string): v is SubTab {
@@ -58,6 +76,13 @@ function rowsOfGroup(detail: CustomerDetailLite | null, group: DomainGroup): Dom
   return group.domains
     .map((d) => detail.domainRows.find((r) => r.domain === d))
     .filter((r): r is DomainRowLite => Boolean(r));
+}
+
+// 통합 히스토리에서 「전체」일 때 기록할 곳 기본값 — 마지막으로 본 분야 → 자기 분야 → 쓸 수 있는 첫 분야 → 없음.
+function pickContextDomain(sources: UnifiedHistoryTabSource[], lastKey: string | null, ownDomain: string): string | null {
+  if (lastKey !== null && sources.some((s) => s.key === lastKey)) return lastKey;
+  if (sources.some((s) => s.key === ownDomain)) return ownDomain;
+  return sources.find((s) => s.writable)?.key ?? null;
 }
 
 // 합친 그룹의 대표 값 — 데이터 있는 첫 영역 기준
@@ -129,6 +154,7 @@ function TaxAmendmentPanel({
   historyApi,
   ownTieredFieldsPath,
   adapter,
+  hiddenSubTabs,
 }: {
   domainRow: DomainRowLite;
   subTab: SubTab;
@@ -143,6 +169,8 @@ function TaxAmendmentPanel({
   historyApi: HistoryPanelApi;
   ownTieredFieldsPath: (kind: "contract" | "refund") => string;
   adapter: UnifiedDetailAdapter;
+  /** 숨길 하위 탭 키 — 통합 히스토리 탭을 켰을 때. 미전달이면 지금 그대로. */
+  hiddenSubTabs?: string[];
 }) {
   const { SettlementInfoTab, MeetingsTab } = adapter.components;
   const [localRow, setLocalRow] = useState<Record<string, unknown>>(() => ({ ...domainRow.row }));
@@ -248,13 +276,25 @@ function TaxAmendmentPanel({
   }, [saveTabConfig]);
   // 저장된 순서·이름을 적용한 표시용 하위 탭 목록
   const orderedSubTabs = applyTabConfig(SUB_TABS, subOrder, subLabels);
+  // 숨길 탭을 뺀 목록 — 숨길 탭을 안 받으면 원래 목록 그대로다.
+  const hiddenKeys: string[] = hiddenSubTabs ?? [];
+  const displaySubTabs = hiddenKeys.length ? orderedSubTabs.filter((t) => !hiddenKeys.includes(t.key)) : orderedSubTabs;
+  // 보던 탭이 숨겨졌으면 보이는 첫 탭으로 — 숨긴 탭의 본문이 그려지지 않게. 숨길 탭을 안 받으면 지금처럼 subTab 그대로.
+  const shownSubTab: SubTab = !hiddenKeys.length
+    ? subTab
+    : displaySubTabs.some((t) => t.key === subTab) ? subTab : ((displaySubTabs[0]?.key as SubTab | undefined) ?? subTab);
   const moveSubTab = (idx: number, dir: -1 | 1) => {
-    const keys = orderedSubTabs.map((t) => t.key);
+    const keys = displaySubTabs.map((t) => t.key);
     const j = idx + dir;
     if (j < 0 || j >= keys.length) return;
     [keys[idx], keys[j]] = [keys[j], keys[idx]];
-    setSubOrder(keys);
-    handleSaveTabConfig({ op: "order", which: "sub", order: keys });
+    // 숨긴 탭은 자기 자리를 지키고 보이는 탭끼리만 바꿔 저장한다(숨긴 탭의 순서가 밀리지 않게).
+    let di = 0;
+    const next: string[] = hiddenKeys.length
+      ? orderedSubTabs.map((t) => (hiddenKeys.includes(t.key) ? t.key : keys[di++]))
+      : keys;
+    setSubOrder(next);
+    handleSaveTabConfig({ op: "order", which: "sub", order: next });
   };
   const resetTabs = () => {
     setSubOrder([]);
@@ -269,7 +309,7 @@ function TaxAmendmentPanel({
       {/* 하위 탭 바 */}
       <div className="flex items-center gap-1 px-4 py-2 border-b border-wedly-bd/60 bg-wedly-bg-gray/50 flex-shrink-0">
         <div className="flex items-center gap-1 overflow-x-auto flex-1 min-w-0">
-          {orderedSubTabs.map(({ key, label }, i) => (
+          {displaySubTabs.map(({ key, label }, i) => (
             tabEditMode && isAdmin ? (
               <div key={key} className="flex items-center gap-0.5 bg-white border border-wedly-bd rounded-full pl-1 pr-1.5 py-0.5 flex-shrink-0">
                 <button type="button" onClick={() => moveSubTab(i, -1)} disabled={i === 0} title="왼쪽으로" className="px-1 text-[12px] text-wedly-muted disabled:opacity-30 hover:text-wedly-accent">◀</button>
@@ -284,14 +324,14 @@ function TaxAmendmentPanel({
                   title="이름 변경"
                   className="w-[72px] text-[13px] font-semibold text-wedly-t1 bg-transparent outline-none text-center"
                 />
-                <button type="button" onClick={() => moveSubTab(i, 1)} disabled={i === orderedSubTabs.length - 1} title="오른쪽으로" className="px-1 text-[12px] text-wedly-muted disabled:opacity-30 hover:text-wedly-accent-ink">▶</button>
+                <button type="button" onClick={() => moveSubTab(i, 1)} disabled={i === displaySubTabs.length - 1} title="오른쪽으로" className="px-1 text-[12px] text-wedly-muted disabled:opacity-30 hover:text-wedly-accent-ink">▶</button>
               </div>
             ) : (
               <button
                 key={key}
                 onClick={() => onSubTabChange(key)}
                 className={`px-3 py-1.5 rounded-full text-[13px] font-semibold whitespace-nowrap transition-colors ${
-                  subTab === key
+                  shownSubTab === key
                     ? "bg-wedly-bg-blue text-wedly-accent-ink"
                     : "text-wedly-t2 hover:bg-wedly-bg-gray hover:text-wedly-t2"
                 }`}
@@ -328,12 +368,12 @@ function TaxAmendmentPanel({
 
       <div className="flex-1 overflow-y-auto">
         {/* 히스토리 */}
-        {subTab === "history" && (
+        {shownSubTab === "history" && (
           <HistoryPanel pageId={entryId} rowData={localRow} api={historyApi} ownSource={(adapter.appName || "ERP").toLowerCase()} isAdmin={isAdmin} />
         )}
 
         {/* 계약정보 차수 */}
-        {subTab === "contract" && (
+        {shownSubTab === "contract" && (
           <div className="p-4">
             <SettlementInfoTab
               rawValue={localRow["계약정보_차수"] ?? null}
@@ -352,7 +392,7 @@ function TaxAmendmentPanel({
         {/* 정산정보 차수 — NO.150 으로 계약정보 탭에 합쳐져 제거됨 */}
 
         {/* 환불정보 차수 */}
-        {subTab === "refund" && (
+        {shownSubTab === "refund" && (
           <div className="p-4">
             <SettlementInfoTab
               rawValue={localRow["환불정보_차수"] ?? null}
@@ -369,7 +409,7 @@ function TaxAmendmentPanel({
         )}
 
         {/* 미팅정보 */}
-        {subTab === "meetings" && (
+        {shownSubTab === "meetings" && (
           <div className="p-4">
             <MeetingsTab
               rawValue={localRow["_meetings"] ?? null}
@@ -400,6 +440,7 @@ function SectionDetailPanel({
   saveOwnField,
   sectionSettlementBase,
   adapter,
+  hiddenSubTabs,
 }: {
   sectionKey: string;
   primaryId: string;
@@ -411,6 +452,8 @@ function SectionDetailPanel({
   saveOwnField: SaveOwnFieldFn;
   sectionSettlementBase: string;
   adapter: UnifiedDetailAdapter;
+  /** 숨길 하위 탭 키 — 통합 히스토리 탭을 켰을 때. 미전달이면 지금 그대로. */
+  hiddenSubTabs?: string[];
 }) {
   const { MeetingsTab, SectionSettlementTab } = adapter.components;
   const [localRow, setLocalRow] = useState<Record<string, unknown>>(() => ({ ...primaryRow }));
@@ -703,18 +746,25 @@ function SectionDetailPanel({
     { key: "refund", label: "환불정보" },
     { key: "meetings", label: "미팅정보" },
   ];
+  // 숨길 탭을 뺀 목록 — 숨길 탭을 안 받으면 원래 목록 그대로다.
+  const hiddenKeys: string[] = hiddenSubTabs ?? [];
+  const displaySubTabs = hiddenKeys.length ? SUB_TABS.filter((t) => !hiddenKeys.includes(t.key)) : SUB_TABS;
+  // 보던 탭이 숨겨졌으면 보이는 첫 탭으로 — 숨긴 탭의 본문이 그려지지 않게. 숨길 탭을 안 받으면 지금처럼 subTab 그대로.
+  const shownSubTab: SubTab = !hiddenKeys.length
+    ? subTab
+    : displaySubTabs.some((t) => t.key === subTab) ? subTab : ((displaySubTabs[0]?.key as SubTab | undefined) ?? subTab);
 
   return (
     <div className="flex flex-col h-full">
       {/* 하위 탭 바 — 경정청구와 동일 6칸·동일 순서 */}
       <div className="flex items-center gap-1 px-4 py-2 border-b border-wedly-bd/60 bg-wedly-bg-gray/50 flex-shrink-0">
         <div className="flex items-center gap-1 overflow-x-auto flex-1 min-w-0">
-          {SUB_TABS.map(({ key, label }) => (
+          {displaySubTabs.map(({ key, label }) => (
             <button
               key={key}
               onClick={() => onSubTabChange(key)}
               className={`px-3 py-1.5 rounded-full text-[13px] font-semibold whitespace-nowrap transition-colors ${
-                subTab === key
+                shownSubTab === key
                   ? "bg-wedly-bg-blue text-wedly-accent-ink"
                   : "text-wedly-t2 hover:bg-wedly-bg-gray hover:text-wedly-t2"
               }`}
@@ -727,7 +777,7 @@ function SectionDetailPanel({
 
       <div className="flex-1 overflow-y-auto">
         {/* 히스토리 — 분야별 독립(고객 기록 분야칸 저장) */}
-        {subTab === "history" && (
+        {shownSubTab === "history" && (
           <div className="p-4">
             {shared && secHistory === undefined ? (
               <Spinner />
@@ -749,7 +799,7 @@ function SectionDetailPanel({
         )}
 
         {/* 계약정보 — 분야별 독립 차수카드 */}
-        {subTab === "contract" && (
+        {shownSubTab === "contract" && (
           <div className="p-4">
             {shared && secContract === undefined ? (
               <Spinner />
@@ -770,7 +820,7 @@ function SectionDetailPanel({
         )}
 
         {/* 정산정보 — 분야별 독립 표(편집) */}
-        {subTab === "settlement" && (
+        {shownSubTab === "settlement" && (
           <div className="p-4">
             {shared && secSettlement === undefined ? (
               <Spinner />
@@ -790,7 +840,7 @@ function SectionDetailPanel({
         )}
 
         {/* 환불정보 — 분야별 독립 차수카드 */}
-        {subTab === "refund" && (
+        {shownSubTab === "refund" && (
           <div className="p-4">
             {shared && secRefund === undefined ? (
               <Spinner />
@@ -811,7 +861,7 @@ function SectionDetailPanel({
         )}
 
         {/* 미팅정보 — 분야별 독립 */}
-        {subTab === "meetings" && (
+        {shownSubTab === "meetings" && (
           <div className="p-4">
             <MeetingsTab
               rawValue={localRow[nk("_meetings")] ?? null}
@@ -2097,6 +2147,7 @@ function GroupDomainPanel({
   ownTieredFieldsPath,
   sectionSettlementBase,
   adapter,
+  hiddenSubTabs,
 }: {
   group: DomainGroup;
   rows: DomainRowLite[];
@@ -2115,6 +2166,8 @@ function GroupDomainPanel({
   ownTieredFieldsPath: (kind: "contract" | "refund") => string;
   sectionSettlementBase: string;
   adapter: UnifiedDetailAdapter;
+  /** 숨길 하위 탭 키 — 통합 히스토리 탭을 켰을 때만 온다. 안 오면 지금 그대로. */
+  hiddenSubTabs?: string[];
 }) {
   // 자기 분야 그룹은 기존 편집 패널(자체 저장소) — 그대로 유지
   if (group.key === ownDomain) {
@@ -2141,6 +2194,7 @@ function GroupDomainPanel({
         historyApi={historyApi}
         ownTieredFieldsPath={ownTieredFieldsPath}
         adapter={adapter}
+        hiddenSubTabs={hiddenSubTabs}
       />
     );
   }
@@ -2162,6 +2216,8 @@ function GroupDomainPanel({
         // 되돌아오는 값은 캐스트하지 않고 거른다 — 패널이 자기만의 탭 키를 쓰면 공용 상태가 어긋난다.
         subTab={subTab}
         onSubTabChange={(t: string) => { if (isSubTabKey(t)) onSubTabChange(t); }}
+        // 안 넘기면 속성 자체를 두지 않는다 — 어댑터 패널이 지금과 똑같이 받게.
+        {...(hiddenSubTabs ? { hiddenSubTabs } : {})}
       />
     );
   }
@@ -2182,6 +2238,7 @@ function GroupDomainPanel({
       saveOwnField={saveOwnField}
       sectionSettlementBase={sectionSettlementBase}
       adapter={adapter}
+      hiddenSubTabs={hiddenSubTabs}
     />
   );
 }
@@ -2380,6 +2437,57 @@ function CustomDomainPanel({
   );
 }
 
+// 통합 「파일」 탭 내용 — 기본정보 「파일」 칸(BasicFilesField)의 「더 보기」 팝업과 같은 회사 파일 목록·같은 저장 통로.
+// 목록(allFiles)은 매 렌더 다시 계산한다(BasicFilesField 의 「캐시 금지」와 같은 이유 — 데이터가 늦게 와도 빈 채로 남지 않게).
+// includeSharedFiles 는 넘기지 않는다 — 팝업이 안 넘기므로 두 곳의 목록이 같아야 한다.
+function UnifiedFilesPane({
+  row,
+  detail,
+  entryId,
+  adapter,
+  onSaved,
+}: {
+  row: RowData;
+  detail: CustomerDetailLite | null;
+  entryId: string;
+  adapter: UnifiedDetailAdapter;
+  onSaved?: () => void;
+}) {
+  // 하이브 파일 패널은 onPatchField 를 부르지 않으므로 탭을 떠날 때 새로고침(BasicFilesField closePopup 과 같음)
+  const onSavedRef = useRef(onSaved);
+  useLayoutEffect(() => {
+    onSavedRef.current = onSaved;
+  }, [onSaved]);
+  useEffect(
+    () => () => {
+      onSavedRef.current?.();
+    },
+    [],
+  );
+  const ErpFilesPanel = adapter.components.ErpFilesPanel;
+  if (!ErpFilesPanel) {
+    return <div className="py-4 text-center text-[12px] text-wedly-muted">파일 패널이 없는 앱입니다</div>;
+  }
+  return (
+    <div className="flex-1 min-h-0 overflow-y-auto p-4">
+      <ErpFilesPanel
+        row={row}
+        fields={adapter.ownFileFields}
+        pageId={entryId}
+        onPatchField={async (key: string, jsonValue: string) => {
+          // 저장이 끝난 뒤 부모가 상세를 다시 읽게 한다 — 안 부르면 탭을 다시 열 때 낡은 행으로 목록을 만들어 방금 올린 파일이 사라진 것처럼 보인다.
+          await adapter.api.saveOwnField(entryId, key, jsonValue);
+          onSaved?.();
+        }}
+        // 기본정보 「파일」 칸 팝업과 같은 기본 분류 — 첫 파일 칸.
+        defaultCategoryKey={adapter.ownFileFields[0]?.key ?? "첨부파일"}
+        readOnly={false}
+        allFiles={adapter.getAllFiles(row, detail ?? null)}
+      />
+    </div>
+  );
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Main component
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2409,16 +2517,35 @@ export default function UnifiedDetailView({
   /** 표 "컬럼 표시 설정"에서 OFF(숨김)한 칸 키 — 기본정보에서 표준 칸 포함 균일 제외(NO.56). */
   hiddenColumnKeys?: string[];
 }) {
+  // 통합 「히스토리」 탭(NO.847) — 앱이 설정을 줄 때만, 새로 등록 화면이 아닐 때만 켠다. 꺼져 있으면 지금 길 그대로.
+  const unifiedCfg = adapter.components.unifiedHistory;
+  const unifiedOn = Boolean(unifiedCfg) && !isNew;
   const [detail, setDetail] = useState<CustomerDetailLite | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // ★"행이 0건"과 "못 불러왔다"는 다르다 — 못 불러온 상태에서 첫 메모 입력칸이 열리면
   //  거기 저장할 때 새 계약 줄이 생긴다(자료 어긋남). 아래 부품이 이 값을 보고 그 통로를 닫는다.
   const [rowsLoadFailed, setRowsLoadFailed] = useState(false);
-  // 말풍선으로 열면(initialView==="history") 메인 분야 탭으로 시작 → 그 안 히스토리 하위탭(기본값)이 바로 보인다.
+  // 말풍선으로 열면(initialView==="history") 히스토리부터 시작 — 통합 탭을 켰으면 그 탭, 아니면 메인 분야 탭(그 안 히스토리 하위탭이 기본값).
   const [activeTab, setActiveTab] = useState<TopTab>(
-    initialView === "history" ? (adapter.ownDomain as TopTab) : "__basic__",
+    initialView === "history" ? (unifiedOn ? UNIFIED_HISTORY_TAB : (adapter.ownDomain as TopTab)) : "__basic__",
   );
+  // 통합 탭을 보다가 어댑터가 바뀌어 꺼지면 기본정보로 — 렌더 중에 맞춰 빈 화면이 한 번도 안 보이게 한다.
+  if (!unifiedOn && activeTab.startsWith(UNIFIED_TAB_PREFIX)) setActiveTab("__basic__");
+  // 말풍선으로 열면 통합 탭에서도 자기 분야 단추가 눌린 채 열린다(그 분야가 목록에 없으면 부품이 「전체」로 본다).
+  const [historyFilterInit] = useState<string>(() =>
+    initialView === "history" && unifiedOn ? adapter.ownDomain : ALL_DOMAIN_FILTER,
+  );
+  // 히스토리 부품에 넘길 사용자 이름 — 통합 탭을 켰을 때만 읽는다(언마운트 뒤 결과는 버린다).
+  const [userName, setUserName] = useState<string | null>(null);
+  useEffect(() => {
+    if (!unifiedOn) return;
+    let cancelled = false;
+    getAuthUserName().then((name) => {
+      if (!cancelled) setUserName(name || "나");
+    });
+    return () => { cancelled = true; };
+  }, [unifiedOn]);
   const [subTab, setSubTab] = useState<SubTab>("history");
   const [isAdmin, setIsAdmin] = useState(false);
   // 상단 분야 탭 편집(관리자) — 순서·이름 변경. 하위 탭과 같은 설정 row(detail-tab-config:unified-collab) 공유.
@@ -2551,6 +2678,14 @@ export default function UnifiedDetailView({
     onSaved?.();
   }, [detailOwner, loadDetail, onSaved]);
 
+  // 분야 연결부에는 바뀌지 않는 함수를 넘긴다 — handleSaved 는 부모 onSaved 가 바뀔 때마다 새로 생겨,
+  // 그대로 넘기면 연결부가 매번 새로 만들어져 히스토리 목록을 처음부터 다시 읽는다. ref 는 효과 안에서만 맞춘다.
+  const savedRef = useRef(handleSaved);
+  useLayoutEffect(() => {
+    savedRef.current = handleSaved;
+  }, [handleSaved]);
+  const stableSaved = useCallback(() => savedRef.current(), []);
+
   // ── 신규 등록: 입력값(draft) 전체를 한 번에 POST. adapter.api.createEntry 경유(ERP 전용 경로 캡슐화). ──
   // 성공 후 히스토리 임시 메모 등록은 adapter.api.addComment + auth/me(공용) 경유.
   const handleCreate = useCallback(async () => {
@@ -2631,6 +2766,50 @@ export default function UnifiedDetailView({
   // 숨긴 분야를 뺀 실제 노출 목록(편집 모드에서는 숨긴 것도 보여줘 다시 켤 수 있게 함)
   const visibleGroups = useMemo(() => shownGroups.filter((g) => !topHidden.includes(g.key)), [shownGroups, topHidden]);
 
+  // 사업자번호 없는 분야가 방금 저장한 히스토리 칸 값 — 연결부는 저장 뒤 다시 만들지 않으므로 여기에 기억한다.
+  // 열쇠에 entryId 가 들어가 회사가 바뀌어도 섞이지 않으니 비우지 않는다.
+  const ownFieldCacheRef = useRef(new Map<string, { base: unknown; written: string }>());
+
+  // ── 통합 히스토리: 분야 연결부 목록 ──
+  // 서명(아래 글자)이 바뀔 때만 다시 만든다. 저장할 때마다 상세가 조용히 다시 읽혀 행 객체가 바뀌는데,
+  // 그때마다 새로 만들면 목록을 처음부터 다시 읽고 입력 중 상태가 흔들린다 — 그래서 분야 히스토리 칸 값(uc:*:_history)·
+  // _comments·_commentCount 는 서명에 넣지 않는다. 렌더 중 서명이 다르면 맞추는 파생 상태 방식이라 효과 지연이 없다.
+  const [historySources, setHistorySources] = useState<{ sig: string; built: DetailHistorySources } | null>(null);
+  if (unifiedOn && unifiedCfg && detail && userName !== null) {
+    const sig = JSON.stringify([
+      entryId,
+      normalizeBizno(row["15사업자번호"]),
+      isAdmin,
+      userName,
+      visibleGroups.map((g) => [g.key, g.label, customIdSet.has(g.key), rowsOfGroup(detail, g).map((r) => r.entryId)]),
+      rowsLoadFailed,
+    ]);
+    if (historySources === null || historySources.sig !== sig) {
+      setHistorySources({
+        sig,
+        built: buildDetailHistorySources({
+          groups: visibleGroups,
+          customIds: customIdSet,
+          rowsOf: (g) => rowsOfGroup(detail, g),
+          allRows: Array.isArray(detail.domainRows) ? detail.domainRows : [],
+          primaryRow: row,
+          entryId,
+          isAdmin,
+          currentUserName: userName,
+          onSaved: stableSaved,
+          adapter,
+          historyApi,
+          config: unifiedCfg,
+          rowsLoadFailed,
+          ownFieldCache: ownFieldCacheRef.current,
+        }),
+      });
+    }
+  } else if (historySources !== null) {
+    // 꺼졌거나 아직 준비 전이면 옛 연결부는 버린다.
+    setHistorySources(null);
+  }
+
   // idx 는 탭 편집에 보이는 목록(shownGroups) 안의 자리. 늘 숨기는 분야는 3앱 공통 순서의 제자리를 지키고
   //  나머지끼리만 자리를 바꾼다 — 하이브에서 순서를 바꿔도 ERP 쪽 그 분야 자리가 밀리지 않게.
   const moveTopTab = useCallback((idx: number, dir: -1 | 1) => {
@@ -2690,6 +2869,11 @@ export default function UnifiedDetailView({
   // 현재 그룹 탭에 해당하는 도메인 행들
   const currentGroup = shownGroups.find((g) => g.key === activeTab) ?? null;
   const currentRows = currentGroup ? rowsOfGroup(detail, currentGroup) : [];
+
+  // 통합 히스토리에서 「전체」일 때 기록할 곳 기본값 = 마지막으로 본 분야. 통합 탭·기본정보로 가도 마지막 분야는 남는다.
+  const [lastGroupKey, setLastGroupKey] = useState<string | null>(null);
+  if (unifiedOn && currentGroup && currentGroup.key !== lastGroupKey) setLastGroupKey(currentGroup.key);
+  const contextDomain = historySources === null ? null : pickContextDomain(historySources.built.sources, lastGroupKey, adapter.ownDomain);
 
   // 창을 닫기 직전, 입력 중이던 칸의 포커스를 풀어 그 칸의 자동 저장(포커스가 빠질 때 실행)이
   // 먼저 일어나게 한다. 바깥 어두운 영역이나 ✕ 클릭은 칸의 포커스를 자동으로 풀어주지 않는
@@ -2892,6 +3076,40 @@ export default function UnifiedDetailView({
               기본정보
             </button>
 
+            {/* 통합 「히스토리」·「파일」 탭 — 앱이 설정을 줄 때만. 기본정보처럼 편집 대상이 아니라 탭 편집 모드에서도 자리를 지킨다. */}
+            {unifiedOn && (
+              <>
+                <button
+                  type="button"
+                  data-unified-tab="history"
+                  onClick={() => setActiveTab(UNIFIED_HISTORY_TAB)}
+                  className={`px-3 py-1.5 rounded-full text-[14px] sm:text-[13px] font-semibold whitespace-nowrap transition-colors flex-shrink-0 ${
+                    activeTab === UNIFIED_HISTORY_TAB
+                      ? "bg-wedly-bg-blue text-wedly-accent-ink"
+                      : "text-wedly-t2 hover:bg-wedly-bg-gray hover:text-wedly-t2"
+                  }`}
+                >
+                  히스토리
+                </button>
+                <button
+                  type="button"
+                  data-unified-tab="files"
+                  onClick={() => setActiveTab(UNIFIED_FILES_TAB)}
+                  className={`px-3 py-1.5 rounded-full text-[14px] sm:text-[13px] font-semibold whitespace-nowrap transition-colors flex-shrink-0 ${
+                    activeTab === UNIFIED_FILES_TAB
+                      ? "bg-wedly-bg-blue text-wedly-accent-ink"
+                      : "text-wedly-t2 hover:bg-wedly-bg-gray hover:text-wedly-t2"
+                  }`}
+                >
+                  파일
+                </button>
+                {/* 여기부터는 분야 알약 묶음 */}
+                <span aria-hidden="true" title="분야" className="inline-flex items-center gap-1 ml-1 mr-1 pl-2.5 h-6 border-l border-wedly-bd-blue flex-shrink-0">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" className="text-wedly-accent-ink"><path d="m12 3 9 5-9 5-9-5 9-5z" /><path d="m3 13 9 5 9-5" /></svg>
+                </span>
+              </>
+            )}
+
             {/* 분야 그룹 탭 — 저장된 순서·이름 반영. 관리자 편집 모드면 순서(◀▶)·이름 변경. */}
             {(isAdmin && topTabEditMode ? shownGroups : visibleGroups).map((group, gi) => {
               const rows = rowsOfGroup(detail, group);
@@ -3011,8 +3229,48 @@ export default function UnifiedDetailView({
             />
           )}
 
+          {/* 통합 히스토리 탭 — 모든 분야 히스토리를 한 곳에서. 카톡 보고문·입력칸 아래 조각·저장 뒤 처리는 분야 연결부가 갖는다. */}
+          {!error && unifiedOn && unifiedCfg && activeTab === UNIFIED_HISTORY_TAB && (
+            <div className="flex flex-col h-full">
+              {historySources === null || userName === null ? (
+                <Spinner />
+              ) : (
+                <>
+                  {/* 사업자번호가 없어 행에 저장하는 분야가 있을 때만, 목록 위에 한 번 */}
+                  {historySources.built.ownFieldKeys.length > 0 && (
+                    <div className="px-4 pt-3 flex-shrink-0">
+                      <NoBiznoNotice />
+                    </div>
+                  )}
+                  <UnifiedHistoryTab
+                    key={entryId}
+                    sources={historySources.built.sources}
+                    initialFilter={historyFilterInit}
+                    contextDomain={contextDomain}
+                    currentUserName={userName}
+                    ownSource={unifiedCfg.ownSource ?? "erp"}
+                    isAdmin={isAdmin}
+                    timeFormatter={timeAgo}
+                    pollingIntervalMs={5000}
+                    enableImagePaste
+                    sourceBadge={unifiedCfg.sourceBadge ?? DEFAULT_UNIFIED_SOURCE_BADGE}
+                    foreignWriteHint={unifiedCfg.foreignWriteHint}
+                    draftId={entryId}
+                  />
+                </>
+              )}
+            </div>
+          )}
+
+          {/* 통합 파일 탭 — 기본정보 「파일」 칸 팝업과 같은 회사 파일 목록. 저장하면 상세를 다시 읽는다. */}
+          {!error && unifiedOn && activeTab === UNIFIED_FILES_TAB && (
+            <div className="flex flex-col h-full">
+              <UnifiedFilesPane row={row} detail={detail} entryId={entryId} adapter={adapter} onSaved={handleSaved} />
+            </div>
+          )}
+
           {/* 새 분야 탭(관리자가 만든 분야) — 칸 추가·값 입력 패널. 분야 데이터 로딩과 무관하게 바로 표시. */}
-          {!error && activeTab !== "__basic__" && customIdSet.has(activeTab) && currentGroup && (
+          {!error && activeTab !== "__basic__" && !activeTab.startsWith(UNIFIED_TAB_PREFIX) && customIdSet.has(activeTab) && currentGroup && (
             <div className="flex flex-col h-full">
               <CustomDomainPanel
                 key={activeTab}
@@ -3031,7 +3289,7 @@ export default function UnifiedDetailView({
           )}
 
           {/* 기존 분야 그룹 탭 */}
-          {!error && activeTab !== "__basic__" && !customIdSet.has(activeTab) && (
+          {!error && activeTab !== "__basic__" && !activeTab.startsWith(UNIFIED_TAB_PREFIX) && !customIdSet.has(activeTab) && (
             <>
               {loading && <Spinner />}
               {!loading && currentGroup && (
@@ -3054,6 +3312,8 @@ export default function UnifiedDetailView({
                     ownTieredFieldsPath={adapter.ownTieredFieldsPath}
                     sectionSettlementBase={adapter.sectionSettlementBase}
                     adapter={adapter}
+                    // 통합 탭을 켰을 때만 분야 안 히스토리 하위 탭을 숨긴다 — 꺼져 있으면 속성을 넘기지 않아 지금 그대로.
+                    {...(unifiedOn ? { hiddenSubTabs: HIDDEN_HISTORY_SUBTABS } : {})}
                   />
                 </div>
               )}

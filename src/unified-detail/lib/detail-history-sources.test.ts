@@ -438,6 +438,84 @@ describe("buildDetailHistorySources — 카톡 보고문", () => {
   });
 });
 
+describe("buildDetailHistorySources — 사업자번호 없는 분야의 방금 저장한 글 기억(ownFieldCache)", () => {
+  const FIELD = "uc:government-subsidy:_history";
+  const CACHE_KEY = `main-1|${FIELD}`;
+  const hist = (text: string): UnifiedComment => ({ id: `h-${text}`, name: "김담당", text, createdAt: AT });
+  const textsOf = (list: UnifiedComment[]) => list.map((c) => c.text);
+  const savedTexts = (saveOwnField: ReturnType<typeof makeAdapter>["saveOwnField"], call: number) =>
+    textsOf(JSON.parse(String(saveOwnField.mock.calls[call]?.[2])) as UnifiedComment[]);
+  const rowOf = (...texts: string[]) => ({
+    _id: "main-1",
+    "15사업자번호": "",
+    [FIELD]: JSON.stringify(texts.map(hist)),
+  });
+
+  it("저장한 뒤 같은 연결부로 다시 읽어도 방금 쓴 글이 있고, 이어 쓴 글이 앞 글을 덮어 지우지 않는다", async () => {
+    const ownFieldCache = new Map<string, { base: unknown; written: string }>();
+    const { input, saveOwnField } = make({ groups: [GOV], primaryRow: rowOf("가", "나"), ownFieldCache });
+
+    const gov = sourceOf(buildDetailHistorySources(input), "government-subsidy");
+    expect(textsOf((await gov.adapter.fetch()).comments)).toEqual(["가", "나"]);
+
+    await gov.adapter.create({ text: "다" });
+    expect(savedTexts(saveOwnField, 0)).toEqual(["가", "나", "다"]);
+
+    // 탭을 나갔다 다시 연 것과 같다 — 행 사진은 그대로(옛 값)다.
+    expect(textsOf((await gov.adapter.fetch()).comments)).toEqual(["가", "나", "다"]);
+
+    await gov.adapter.create({ text: "라" });
+    expect(savedTexts(saveOwnField, 1)).toEqual(["가", "나", "다", "라"]);
+  });
+
+  it("같은 옛 행·같은 기억으로 연결부를 다시 만들어도 읽기와 씨앗에 방금 쓴 글이 있다", async () => {
+    const ownFieldCache = new Map<string, { base: unknown; written: string }>();
+    const primaryRow = rowOf("가", "나");
+    const first = make({ groups: [GOV], primaryRow, ownFieldCache });
+    const gov = sourceOf(buildDetailHistorySources(first.input), "government-subsidy");
+    await gov.adapter.fetch();
+    await gov.adapter.create({ text: "다" });
+
+    const second = make({ groups: [GOV], primaryRow, ownFieldCache });
+    const again = sourceOf(buildDetailHistorySources(second.input), "government-subsidy");
+
+    expect(textsOf(again.seed ?? [])).toEqual(["가", "나", "다"]);
+    expect(textsOf((await again.adapter.fetch()).comments)).toEqual(["가", "나", "다"]);
+    await again.adapter.create({ text: "라" });
+    expect(savedTexts(second.saveOwnField, 0)).toEqual(["가", "나", "다", "라"]);
+  });
+
+  it("행의 그 칸이 새 값으로 바뀐 행으로 다시 만들면 행 값을 읽고 기억은 지워진다", async () => {
+    const ownFieldCache = new Map<string, { base: unknown; written: string }>();
+    const first = make({ groups: [GOV], primaryRow: rowOf("가", "나"), ownFieldCache });
+    const gov = sourceOf(buildDetailHistorySources(first.input), "government-subsidy");
+    await gov.adapter.fetch();
+    await gov.adapter.create({ text: "다" });
+    expect(ownFieldCache.has(CACHE_KEY)).toBe(true);
+
+    const second = make({ groups: [GOV], primaryRow: rowOf("가", "나", "다", "엑스"), ownFieldCache });
+    const fresh = sourceOf(buildDetailHistorySources(second.input), "government-subsidy");
+
+    expect(ownFieldCache.has(CACHE_KEY)).toBe(false);
+    expect(textsOf(fresh.seed ?? [])).toEqual(["가", "나", "다", "엑스"]);
+    expect(textsOf((await fresh.adapter.fetch()).comments)).toEqual(["가", "나", "다", "엑스"]);
+  });
+
+  it("saveOwnField 가 실패하면 아무것도 기억하지 않고 행 값 그대로 읽는다", async () => {
+    const ownFieldCache = new Map<string, { base: unknown; written: string }>();
+    const { input, saveOwnField, onSaved } = make({ groups: [GOV], primaryRow: rowOf("가", "나"), ownFieldCache });
+    saveOwnField.mockRejectedValueOnce(new Error("서버 오류"));
+
+    const gov = sourceOf(buildDetailHistorySources(input), "government-subsidy");
+    await gov.adapter.fetch();
+
+    await expect(gov.adapter.create({ text: "다" })).rejects.toThrow("서버 오류");
+    expect(ownFieldCache.size).toBe(0);
+    expect(onSaved).toHaveBeenCalledTimes(0);
+    expect(textsOf((await gov.adapter.fetch()).comments)).toEqual(["가", "나"]);
+  });
+});
+
 describe("DEFAULT_UNIFIED_SOURCE_BADGE", () => {
   it("다른 앱 글 딱지는 「HIVE」 이고 출처가 「hive」 일 때만 다른 앱 글이다", () => {
     expect(DEFAULT_UNIFIED_SOURCE_BADGE.label).toBe("HIVE");

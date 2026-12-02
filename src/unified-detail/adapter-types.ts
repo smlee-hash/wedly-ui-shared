@@ -364,4 +364,6 @@ export type SectionPanelProps = {
   subTab?: string;
   /** 하위 탭 변경 알림. 바깥 탭 줄과 패널 안 상태를 맞출 때. 미전달이면 불변. */
   onSubTabChange?: (t: string) => void;
+  /** 숨길 하위 탭 키 — 통합 히스토리 탭을 켰을 때. 미전달이면 불변. */
+  hiddenSubTabs?: string[];
 };
