@@ -15,7 +15,7 @@ import type {
   UnifiedHistorySourceSpec,
 } from "./adapter-types";
 import type { CustomerDetailLite } from "./lib/customer-detail";
-import { DEFAULT_UNIFIED_SOURCE_BADGE } from "./lib/detail-history-sources";
+import { DEFAULT_UNIFIED_SOURCE_BADGE, type DetailHistorySourcesInput } from "./lib/detail-history-sources";
 import { DOMAIN_GROUPS } from "./lib/domain-config";
 import type { UnifiedHistoryTabProps } from "./UnifiedHistoryTab";
 import UnifiedDetailView from "./UnifiedDetailView";
@@ -29,6 +29,8 @@ const mocks = vi.hoisted(() => ({
   timeAgo: (iso: string) => `방금 ${iso}`,
   // 가짜 UnifiedHistoryTab 이 남기는 흔적 — 마운트·언마운트 횟수와 마지막으로 받은 props.
   tab: { mounts: 0, unmounts: 0, last: null as UnifiedHistoryTabProps | null },
+  // 진짜 연결부 만들기에 들어온 입력을 부른 차례대로 적어 둔다.
+  builds: [] as DetailHistorySourcesInput[],
 }));
 
 vi.mock("../index", async () => {
@@ -59,6 +61,17 @@ vi.mock("./CommonFieldsLauncher", () => ({ CommonFieldsLauncher: () => null }));
 vi.mock("./lib/comment-history-adapter", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./lib/comment-history-adapter")>();
   return { ...actual, getAuthUserName: mocks.getAuthUserName };
+});
+// 연결부 만들기는 진짜를 부르되 받은 입력을 적어 둔다.
+vi.mock("./lib/detail-history-sources", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./lib/detail-history-sources")>();
+  return {
+    ...actual,
+    buildDetailHistorySources: (input: DetailHistorySourcesInput) => {
+      mocks.builds.push(input);
+      return actual.buildDetailHistorySources(input);
+    },
+  };
 });
 // 가짜 히스토리 탭 — 받은 값을 data- 속성으로 그리고, 마운트 횟수와 마지막 props 를 남긴다.
 vi.mock("./UnifiedHistoryTab", async () => {
@@ -376,6 +389,7 @@ beforeEach(() => {
   mocks.tab.mounts = 0;
   mocks.tab.unmounts = 0;
   mocks.tab.last = null;
+  mocks.builds.length = 0;
   mocks.getAuthUserName.mockReset();
   mocks.getAuthUserName.mockResolvedValue("테스터");
   stubFetch(false);
@@ -925,6 +939,22 @@ describe("UnifiedDetailView — 통합 「히스토리」·「파일」 위 탭"
       });
 
       expect(savedTexts(saveOwnField)).toEqual(["B 의 메모", "A 의 새 메모"]);
+    });
+
+    it("같은 업체 행이 바뀐 뒤 다른 업체 행이 와도, 처음 만든 연결부의 getPrimaryRow() 는 그 업체의 마지막 행을 돌려준다", async () => {
+      const adapter = buildAdapter({ unified: {}, loadDomainRows: async () => null });
+      const h = await mountView(adapter);
+      await click(pill(h.container, "history"));
+      const built = mocks.builds[0];
+      expect(built?.entryId).toBe("row-1");
+      expect(built?.primaryRow).toBe(h.row);
+
+      // 다른 직원 메모가 든 같은 업체의 새 행 → 이어서 다른 업체 행. 그 사이 이 연결부가 행을 읽은 적은 없다.
+      const withB = rowWithB();
+      await h.rerender(withB, adapter);
+      await h.rerender(makeRow("row-2", { [FIELD]: JSON.stringify([memo("x-1", "직원 X", "남의 메모")]) }), adapter);
+
+      expect(built?.getPrimaryRow?.()).toBe(withB);
     });
   });
 });

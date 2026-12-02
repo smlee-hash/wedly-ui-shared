@@ -350,6 +350,8 @@ export type UnifiedHistoryGroupContext = {
   allRows: DomainRowLite[];
   /** 상세창 기준 행 */
   primaryRow: Record<string, unknown>;
+  /** 쓰는 순간의 지금 행 — 연결부는 다시 안 만들어져 primaryRow 는 만들 때 값이다. */
+  getPrimaryRow?: () => Record<string, unknown>;
   /** 기준 행 id */
   entryId: string;
   isAdmin: boolean;

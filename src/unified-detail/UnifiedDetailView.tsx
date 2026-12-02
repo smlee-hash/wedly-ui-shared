@@ -25,7 +25,12 @@ import { normalizeBizno } from "./lib/secstore";
 import { pickHistoryTargetGroup } from "./lib/history-target";
 import { ALL_DOMAIN_FILTER } from "../unified/unified-history";
 import { getAuthUserName } from "./lib/comment-history-adapter";
-import { buildDetailHistorySources, DEFAULT_UNIFIED_SOURCE_BADGE, type DetailHistorySources } from "./lib/detail-history-sources";
+import {
+  buildDetailHistorySources,
+  DEFAULT_UNIFIED_SOURCE_BADGE,
+  type DetailHistorySources,
+  type OwnFieldMemory,
+} from "./lib/detail-history-sources";
 import { UnifiedHistoryTab } from "./UnifiedHistoryTab";
 import HistoryPanel, { type HistoryPanelApi } from "./HistoryPanel";
 import { FieldOptionsProvider } from "./field-options-context";
@@ -4252,18 +4257,22 @@ export default function UnifiedDetailView({
   }
   // 사업자번호 없는 분야가 방금 저장한 히스토리 칸 값 — 연결부는 저장 뒤 다시 만들지 않으므로 여기에 기억한다.
   // 열쇠에 entryId 가 들어가 회사가 바뀌어도 섞이지 않으니 비우지 않는다.
-  const ownFieldCacheRef = useRef(new Map<string, { base: unknown; written: string }>());
-  // 지금 화면의 행. 사업자번호 없는 분야의 연결부는 저장마다 다시 만들지 않으므로(위 서명), 만들 때 받은 행이 아니라
-  // 이 ref 로 지금 행을 읽는다 — 상위 화면이 다른 직원의 메모가 든 새 행을 넘겨도 그 메모를 지우지 않게.
+  const ownFieldCacheRef = useRef(new Map<string, OwnFieldMemory>());
+  // 업체(entryId)별로 마지막에 받은 행. 사업자번호 없는 분야의 연결부는 저장마다 다시 만들지 않으므로(위 서명), 만들 때 받은 행이 아니라
+  // 이 값으로 지금 행을 읽는다 — 상위 화면이 다른 직원의 메모가 든 새 행을 넘겨도 그 메모를 지우지 않게.
+  // 업체별로 담아 다른 업체로 넘어간 뒤에도 옛 연결부가 자기 업체의 마지막 행을 읽는다.
   // 아래 연결부를 만드는 같은 렌더에서도 새 행을 보도록 렌더 중에 담는다(위 detailOwnerRef 와 같은 방식).
-  const latestRowRef = useRef(row);
-  latestRowRef.current = row;
+  const latestRowByIdRef = useRef(new Map<string, typeof row>());
+  if (entryId) latestRowByIdRef.current.set(entryId, row);
   const [historyBuilt, setHistoryBuilt] = useState<{ sig: string; value: DetailHistorySources } | null>(null);
   if (historySig === null) {
     // 꺼졌거나 상세·이름이 아직 없다 — 옛 연결부를 비워, 다시 준비되면 새로 만든다(대상·어댑터가 바뀐 경우 포함).
     if (historyBuilt !== null) setHistoryBuilt(null);
   } else if (historyBuilt?.sig !== historySig && unifiedCfg && (detail || !loading) && userName !== null) {
     // 위 서명 조건과 같다 — 타입이 좁혀지도록 다시 적었다.
+    // 만들 때의 업체·행 — 연결부가 읽는 「지금 행」은 이 업체의 마지막 행이다.
+    const builtEntryId = entryId;
+    const builtRow = row;
     setHistoryBuilt({
       sig: historySig,
       value: buildDetailHistorySources({
@@ -4272,7 +4281,8 @@ export default function UnifiedDetailView({
         rowsOf: (g) => rowsOfGroup(detail, g),
         allRows: detail && Array.isArray(detail.domainRows) ? detail.domainRows : [],
         primaryRow: row as Record<string, unknown>,
-        getPrimaryRow: () => latestRowRef.current as Record<string, unknown>,
+        getPrimaryRow: () =>
+          ((builtEntryId ? latestRowByIdRef.current.get(builtEntryId) : undefined) ?? builtRow) as Record<string, unknown>,
         entryId,
         isAdmin,
         currentUserName: userName,

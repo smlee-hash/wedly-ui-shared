@@ -15,6 +15,7 @@ import {
   buildDetailHistorySources,
   type DetailHistorySources,
   type DetailHistorySourcesInput,
+  type OwnFieldMemory,
 } from "./detail-history-sources";
 
 // 상세창이 「히스토리」 탭에 넘길 분야별 연결부 목록(NO.847 S5b) — 화면 없이 도는 시험.
@@ -344,6 +345,53 @@ describe("buildDetailHistorySources — 읽기 전용·앱이 바꿔 끼우는 �
     expect(factory.mock.calls[0]?.[0].rowsLoadFailed).toBe(true);
   });
 
+  it("입력 getPrimaryRow 를 바꾸면 설정 함수가 받은 ctx.getPrimaryRow() 도 바뀐 지금 행을 돌려준다(primaryRow 는 만들 때 값)", () => {
+    const factory = vi.fn<ConfigSourceFactory>(() => ({ adapter: fakeListAdapter(), writable: true }));
+    const first = { _id: "main-1", "15사업자번호": "", "04연락처": "010-0000-0000" };
+    let current: Record<string, unknown> = first;
+    const { input } = make({
+      groups: [GOV],
+      primaryRow: first,
+      getPrimaryRow: () => current,
+      config: { sources: { [GOV.key]: factory } },
+    });
+
+    buildDetailHistorySources(input);
+    const ctx = factory.mock.calls[0]?.[0];
+
+    // 연결부는 다시 안 만들어지므로 primaryRow 는 만들 때 값 그대로다 — 쓰는 순간의 행은 getPrimaryRow 로 본다.
+    current = { ...first, "04연락처": "010-9999-9999" };
+    expect(ctx?.primaryRow).toBe(first);
+    expect(ctx?.getPrimaryRow?.()["04연락처"]).toBe("010-9999-9999");
+  });
+
+  it("지금 행이 다른 업체(_id 다름)로 바뀌었으면 ctx.getPrimaryRow() 는 만들 때 행을 돌려준다 — 옛 연결부가 남의 행으로 쓰지 않게", () => {
+    const factory = vi.fn<ConfigSourceFactory>(() => ({ adapter: fakeListAdapter(), writable: true }));
+    const first = { _id: "main-1", "15사업자번호": "", "04연락처": "010-0000-0000" };
+    let current: Record<string, unknown> = first;
+    const { input } = make({
+      groups: [GOV],
+      primaryRow: first,
+      getPrimaryRow: () => current,
+      config: { sources: { [GOV.key]: factory } },
+    });
+
+    buildDetailHistorySources(input);
+    const ctx = factory.mock.calls[0]?.[0];
+
+    current = { _id: "main-2", "15사업자번호": "", "04연락처": "010-2222-2222" };
+    expect(ctx?.getPrimaryRow?.()).toBe(first);
+  });
+
+  it("입력에 getPrimaryRow 가 없으면 ctx.getPrimaryRow() 는 primaryRow 를 돌려준다", () => {
+    const factory = vi.fn<ConfigSourceFactory>(() => ({ adapter: fakeListAdapter(), writable: true }));
+    const { input } = make({ groups: [GOV], config: { sources: { [GOV.key]: factory } } });
+
+    buildDetailHistorySources(input);
+
+    expect(factory.mock.calls[0]?.[0].getPrimaryRow?.()).toBe(input.primaryRow);
+  });
+
   it("sectionPanels·sectionHistoryPanels 가 있는 분야는 설정 연결부가 없으면 빠지고, 있으면 그 결과가 쓰인다", () => {
     const Panel = () => null;
     const components = {
@@ -544,6 +592,228 @@ describe("buildDetailHistorySources — 지금 행(getPrimaryRow)", () => {
     current = rowOf("", "가", "나", "다");
     await gov.adapter.create({ text: "라" });
     expect(savedTexts(saveOwnField, 0)).toEqual(["가", "나", "다", "라"]);
+  });
+
+  it("보내는 도중 다른 업체 행(_id 다름)으로 바뀌어도 옛 연결부는 그 업체 히스토리를 바탕으로 쓰지 않는다", async () => {
+    let current: Record<string, unknown> = rowOf("", "가", "나");
+    const { input, saveOwnField } = make({ groups: [GOV], primaryRow: current, getPrimaryRow: () => current });
+    const gov = sourceOf(buildDetailHistorySources(input), "government-subsidy");
+    await gov.adapter.fetch();
+
+    current = { _id: "main-2", "15사업자번호": "", [FIELD]: JSON.stringify([hist("남의 글")]) };
+    await gov.adapter.create({ text: "다" });
+
+    expect(saveOwnField.mock.calls[0]?.[0]).toBe("main-1");
+    expect(savedTexts(saveOwnField, 0)).toEqual(["가", "나", "다"]);
+  });
+
+  it("같은 업체 행이 바뀐(같은 _id, 다른 직원 메모) 뒤 다른 업체로 넘어가면 처음 행이 아니라 마지막으로 본 같은 업체 행 위에 쓴다", async () => {
+    let current: Record<string, unknown> = rowOf("", "가");
+    const { input, saveOwnField } = make({ groups: [GOV], primaryRow: current, getPrimaryRow: () => current });
+    const gov = sourceOf(buildDetailHistorySources(input), "government-subsidy");
+
+    // 다른 직원이 「나」를 더한 같은 업체의 새 행이 와서 한 번 읽혔다.
+    current = rowOf("", "가", "나");
+    expect(textsOf((await gov.adapter.fetch()).comments)).toEqual(["가", "나"]);
+
+    // 그 뒤 다른 업체로 넘어갔다 — 처음 행(["가"])으로 쓰면 「나」가 지워진다.
+    current = { _id: "main-2", "15사업자번호": "", [FIELD]: JSON.stringify([hist("남의 글")]) };
+    await gov.adapter.create({ text: "다" });
+
+    expect(saveOwnField.mock.calls[0]?.[0]).toBe("main-1");
+    expect(savedTexts(saveOwnField, 0)).toEqual(["가", "나", "다"]);
+  });
+
+  it("지금 행이 한 번도 읽히지 않은 채 다른 업체로 넘어가도, 마지막으로 본 같은 업체 행은 ctx.getPrimaryRow() 가 이미 돌려준 행이다", () => {
+    const factory = vi.fn<ConfigSourceFactory>(() => ({ adapter: fakeListAdapter(), writable: true }));
+    const first = { _id: "main-1", "15사업자번호": "", "04연락처": "010-0000-0000" };
+    let current: Record<string, unknown> = first;
+    const { input } = make({
+      groups: [GOV],
+      primaryRow: first,
+      getPrimaryRow: () => current,
+      config: { sources: { [GOV.key]: factory } },
+    });
+    buildDetailHistorySources(input);
+    const ctx = factory.mock.calls[0]?.[0];
+
+    // 같은 업체의 새 행이 와서 한 번 읽혔다 → 이어 다른 업체로 넘어갔다.
+    const second = { ...first, "04연락처": "010-9999-9999" };
+    current = second;
+    expect(ctx?.getPrimaryRow?.()).toBe(second);
+    current = { _id: "main-2", "15사업자번호": "", "04연락처": "010-2222-2222" };
+
+    expect(ctx?.getPrimaryRow?.()).toBe(second);
+  });
+
+  it("만들 때 행과 바뀐 행 모두 _id 가 비어 있으면 같은 업체로 볼 수 없어 ctx.getPrimaryRow() 는 만들 때 행을 돌려준다", () => {
+    const factory = vi.fn<ConfigSourceFactory>(() => ({ adapter: fakeListAdapter(), writable: true }));
+    const first = { "15사업자번호": "", "04연락처": "010-0000-0000" };
+    let current: Record<string, unknown> = first;
+    const { input } = make({
+      groups: [GOV],
+      primaryRow: first,
+      getPrimaryRow: () => current,
+      config: { sources: { [GOV.key]: factory } },
+    });
+    buildDetailHistorySources(input);
+    const ctx = factory.mock.calls[0]?.[0];
+
+    current = { "15사업자번호": "", "04연락처": "010-2222-2222" };
+    expect(ctx?.getPrimaryRow?.()).toBe(first);
+    current = { _id: "  ", "15사업자번호": "", "04연락처": "010-3333-3333" };
+    expect(ctx?.getPrimaryRow?.()).toBe(first);
+  });
+
+  it("저장을 기다리는 동안 다른 업체 행으로 바뀌어도 기억에 적는 base 는 저장 전에 본 같은 업체 행의 칸 값이다", async () => {
+    const ownFieldCache = new Map<string, { base: unknown; written: string }>();
+    const first = rowOf("", "가");
+    const second = rowOf("", "가", "나");
+    let current: Record<string, unknown> = second;
+    const { input, saveOwnField } = make({
+      groups: [GOV],
+      primaryRow: first,
+      getPrimaryRow: () => current,
+      ownFieldCache,
+    });
+    let release: () => void = () => undefined;
+    saveOwnField.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = () => resolve();
+        }),
+    );
+    const gov = sourceOf(buildDetailHistorySources(input), "government-subsidy");
+    await gov.adapter.fetch();
+
+    const pending = gov.adapter.create({ text: "다" });
+    await vi.waitFor(() => expect(saveOwnField).toHaveBeenCalledTimes(1));
+    current = { _id: "main-2", "15사업자번호": "", [FIELD]: JSON.stringify([hist("남의 글")]) };
+    release();
+    await pending;
+
+    expect(ownFieldCache.get(CACHE_KEY)?.base).toBe(second[FIELD]);
+  });
+
+  it("앞 저장이 반영된 행이 다음 저장 도중 도착해도 방금 쓴 글을 지우지 않는다", async () => {
+    const ownFieldCache = new Map<string, OwnFieldMemory>();
+    let current: Record<string, unknown> = rowOf("", "가");
+    const { input, saveOwnField } = make({
+      groups: [GOV],
+      primaryRow: current,
+      getPrimaryRow: () => current,
+      ownFieldCache,
+    });
+    const gov = sourceOf(buildDetailHistorySources(input), "government-subsidy");
+    await gov.adapter.fetch();
+    await gov.adapter.create({ text: "나" });
+    let release: () => void = () => undefined;
+    saveOwnField.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = () => resolve();
+        }),
+    );
+    const pending = gov.adapter.create({ text: "다" });
+    await vi.waitFor(() => expect(saveOwnField).toHaveBeenCalledTimes(2));
+    current = { ...current, [FIELD]: String(saveOwnField.mock.calls[0]?.[2]) }; // 저장 1 이 반영된 행
+    release();
+    await pending;
+    await gov.adapter.create({ text: "라" });
+    expect(savedTexts(saveOwnField, 2)).toEqual(["가", "나", "다", "라"]);
+  });
+
+  it("앞 저장이 반영된 행이 다음 저장이 끝난 뒤 도착해도 방금 쓴 글을 지우지 않는다", async () => {
+    const ownFieldCache = new Map<string, OwnFieldMemory>();
+    let current: Record<string, unknown> = rowOf("", "가");
+    const { input, saveOwnField } = make({
+      groups: [GOV],
+      primaryRow: current,
+      getPrimaryRow: () => current,
+      ownFieldCache,
+    });
+    const gov = sourceOf(buildDetailHistorySources(input), "government-subsidy");
+    await gov.adapter.fetch();
+    await gov.adapter.create({ text: "나" });
+    let release: () => void = () => undefined;
+    saveOwnField.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = () => resolve();
+        }),
+    );
+    const pending = gov.adapter.create({ text: "다" });
+    await vi.waitFor(() => expect(saveOwnField).toHaveBeenCalledTimes(2));
+    release();
+    await pending;
+    current = { ...current, [FIELD]: String(saveOwnField.mock.calls[0]?.[2]) }; // 저장 1 이 반영된 행
+    await gov.adapter.create({ text: "라" });
+    expect(savedTexts(saveOwnField, 2)).toEqual(["가", "나", "다", "라"]);
+  });
+
+  it("다른 직원 글이 든 새 행은 여전히 이긴다 — 앞 저장 반영 행이 아닌 다른 값이면 기억을 버리고 행 값을 읽는다", async () => {
+    const ownFieldCache = new Map<string, OwnFieldMemory>();
+    let current: Record<string, unknown> = rowOf("", "가");
+    const { input, saveOwnField } = make({
+      groups: [GOV],
+      primaryRow: current,
+      getPrimaryRow: () => current,
+      ownFieldCache,
+    });
+    const gov = sourceOf(buildDetailHistorySources(input), "government-subsidy");
+    await gov.adapter.fetch();
+    await gov.adapter.create({ text: "나" });
+    let release: () => void = () => undefined;
+    saveOwnField.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = () => resolve();
+        }),
+    );
+    const pending = gov.adapter.create({ text: "다" });
+    await vi.waitFor(() => expect(saveOwnField).toHaveBeenCalledTimes(2));
+    release();
+    await pending;
+    expect(ownFieldCache.has(CACHE_KEY)).toBe(true);
+
+    // 저장 1 반영 값도 지금 값도 아닌 다른 직원 글이 든 새 행 — 기억이 아니라 행을 믿는다.
+    current = rowOf("", "가", "남의 글");
+    expect(textsOf((await gov.adapter.fetch()).comments)).toEqual(["가", "남의 글"]);
+    expect(ownFieldCache.has(CACHE_KEY)).toBe(false);
+  });
+
+  it("저장을 기다리는 동안 같은 업체 행이 새 값으로 바뀌어도 기억에 적는 base 는 저장을 시작할 때 행의 칸 값이다", async () => {
+    const ownFieldCache = new Map<string, { base: unknown; written: string }>();
+    const first = rowOf("", "가");
+    const second = rowOf("", "가", "나");
+    let current: Record<string, unknown> = second;
+    const { input, saveOwnField } = make({
+      groups: [GOV],
+      primaryRow: first,
+      getPrimaryRow: () => current,
+      ownFieldCache,
+    });
+    let release: () => void = () => undefined;
+    saveOwnField.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = () => resolve();
+        }),
+    );
+    const gov = sourceOf(buildDetailHistorySources(input), "government-subsidy");
+    await gov.adapter.fetch();
+
+    const pending = gov.adapter.create({ text: "다" });
+    await vi.waitFor(() => expect(saveOwnField).toHaveBeenCalledTimes(1));
+    // 저장이 반영된 같은 업체의 새 행이 저장이 끝나기 전에 먼저 왔다.
+    current = rowOf("", "가", "나", "다");
+    release();
+    await pending;
+
+    // 저장 뒤에 다시 읽은 새 행 값을 base 로 적으면 그 새 행이 옛 값으로 덮인다 — 시작할 때 값이어야 새 행이 이긴다.
+    expect(ownFieldCache.get(CACHE_KEY)?.base).toBe(second[FIELD]);
+    expect(textsOf((await gov.adapter.fetch()).comments)).toEqual(["가", "나", "다"]);
+    expect(ownFieldCache.has(CACHE_KEY)).toBe(false);
   });
 
   it("getPrimaryRow 를 안 주면 만들 때 받은 행을 읽는다(기존 호출 그대로)", async () => {
