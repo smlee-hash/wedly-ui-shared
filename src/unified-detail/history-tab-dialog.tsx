@@ -4,7 +4,7 @@
 // 브라우저 기본 창은 제목·단추 글을 못 바꿔서, 앱이 창을 안 줄 때 승인 시안과 같은 창을 탭 위에 대신 그린다.
 // 부르는 쪽은 element 를 탭 맨 바깥(position: relative) 상자 안에 그대로 둔다.
 
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 type ConfirmOptions = { title?: string; danger?: boolean; confirmLabel?: string };
 type AlertOptions = { title?: string };
@@ -26,6 +26,45 @@ const CANCEL_BUTTON = `${BUTTON_BASE} border border-wedly-bd bg-white text-wedly
 const CONFIRM_BUTTON = `${BUTTON_BASE} bg-wedly-accent text-white hover:brightness-110`;
 const DANGER_BUTTON = `${BUTTON_BASE} bg-wedly-red text-white hover:brightness-110`;
 
+// 덮개 안쪽 여백(p-4, px).
+const OVERLAY_PADDING = 16;
+const SCROLLING_OVERFLOW = ["auto", "scroll", "overlay"];
+// scroll 은 위로 번지지 않아, 어느 바깥 칸이 움직여도 잡으려면 capture 로 듣는다.
+const SCROLL_LISTEN: AddEventListenerOptions = { capture: true, passive: true };
+
+/**
+ * 덮개 위 끝에서 상자 위 끝까지의 거리(px). null 이면 계산하지 않고 CSS 가운데 정렬을 그대로 쓴다.
+ * 탭이 길게 늘고 바깥이 스크롤되면 덮개 한가운데는 화면 밖일 수 있어, 지금 보이는 띠의 가운데를 고른다.
+ */
+export function dialogBoxOffset(input: {
+  overlayTop: number;
+  overlayHeight: number;
+  boxHeight: number;
+  visibleTop: number;
+  visibleBottom: number;
+}): number | null {
+  const { overlayTop, overlayHeight, boxHeight, visibleTop, visibleBottom } = input;
+  if (visibleBottom - visibleTop <= 0) return null;
+  if (visibleTop <= overlayTop && visibleBottom >= overlayTop + overlayHeight) return null;
+  const max = overlayHeight - boxHeight - OVERLAY_PADDING;
+  if (max < OVERLAY_PADDING) return OVERLAY_PADDING;
+  const raw = (visibleTop + visibleBottom) / 2 - boxHeight / 2 - overlayTop;
+  return Math.round(Math.min(Math.max(raw, OVERLAY_PADDING), max));
+}
+
+// 지금 눈에 보이는 세로 띠 — 화면과 덮개를 감싼 스크롤 칸들이 겹치는 곳.
+function visibleBand(overlay: HTMLElement): { visibleTop: number; visibleBottom: number } {
+  let visibleTop = 0;
+  let visibleBottom = window.innerHeight;
+  for (let node = overlay.parentElement; node !== null && node !== document.body; node = node.parentElement) {
+    if (!SCROLLING_OVERFLOW.includes(window.getComputedStyle(node).overflowY)) continue;
+    const rect = node.getBoundingClientRect();
+    visibleTop = Math.max(visibleTop, rect.top);
+    visibleBottom = Math.min(visibleBottom, rect.bottom);
+  }
+  return { visibleTop, visibleBottom };
+}
+
 function HistoryTabDialogView({
   request,
   onClose,
@@ -38,6 +77,40 @@ function HistoryTabDialogView({
   const focusRef = useRef<HTMLButtonElement>(null);
   // 상자 안에서 누르기 시작했는지 — 글을 끌어 고르다 상자 밖에서 놓아도 창이 닫히지 않게 한다.
   const downInBoxRef = useRef(false);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [boxOffset, setBoxOffset] = useState<number | null>(null);
+
+  // 눈에 보이기 전에 자리를 잡고, 열려 있는 동안 스크롤·창 크기가 바뀌면 다시 잡는다.
+  useLayoutEffect(() => {
+    const measure = () => {
+      const overlay = overlayRef.current;
+      const box = boxRef.current;
+      if (overlay === null || box === null) return;
+      const { top, height } = overlay.getBoundingClientRect();
+      const boxHeight = box.getBoundingClientRect().height;
+      setBoxOffset(dialogBoxOffset({ overlayTop: top, overlayHeight: height, boxHeight, ...visibleBand(overlay) }));
+    };
+    // 스크롤은 한 프레임에 여러 번 오므로, 예약이 남아 있으면 더 잡지 않는다.
+    let waiting = false;
+    let frame = 0;
+    const schedule = () => {
+      if (waiting) return;
+      waiting = true;
+      frame = window.requestAnimationFrame(() => {
+        waiting = false;
+        measure();
+      });
+    };
+    measure();
+    document.addEventListener("scroll", schedule, SCROLL_LISTEN);
+    window.addEventListener("resize", schedule);
+    return () => {
+      document.removeEventListener("scroll", schedule, SCROLL_LISTEN);
+      window.removeEventListener("resize", schedule);
+      if (waiting) window.cancelAnimationFrame(frame);
+    };
+  }, []);
 
   // 지우기 같은 위험한 확인은 「취소」에 초점을 둔다 — Enter 한 번에 지워지지 않게.
   const dangerous = request.kind === "confirm" && request.danger;
@@ -47,8 +120,9 @@ function HistoryTabDialogView({
 
   return (
     <div
+      ref={overlayRef}
       data-history-dialog=""
-      className="absolute inset-0 z-[130] flex items-center justify-center bg-wedly-navy/25 p-4"
+      className={`absolute inset-0 z-[130] flex ${boxOffset === null ? "items-center" : "items-start"} justify-center bg-wedly-navy/25 p-4`}
       onMouseDown={(e) => {
         downInBoxRef.current = e.target !== e.currentTarget;
       }}
@@ -59,6 +133,9 @@ function HistoryTabDialogView({
       }}
     >
       <div
+        ref={boxRef}
+        // 덮개 안쪽 여백 아래에서 시작하므로 그만큼 뺀다.
+        style={boxOffset === null ? undefined : { marginTop: boxOffset - OVERLAY_PADDING }}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

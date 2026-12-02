@@ -2,7 +2,7 @@
 import { act, useEffect, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { useHistoryTabDialog } from "./history-tab-dialog";
+import { dialogBoxOffset, useHistoryTabDialog } from "./history-tab-dialog";
 
 // 탭 안 WEDLY 창 훅(NO.847 S9) — 작은 시험용 부품에 훅을 붙여 진짜 DOM 에서 확인한다.
 
@@ -516,5 +516,259 @@ describe("useHistoryTabDialog — 브라우저 기본 창·Escape 퍼짐", () =>
     } finally {
       document.removeEventListener("keydown", documentKeyDown);
     }
+  });
+});
+
+describe("dialogBoxOffset — 상자 자리 계산(NO.847 S9b)", () => {
+  // 덮개는 6000px 로 길고 위로 3000px 지나가 있으며, 화면 0~800 만 보인다.
+  const scrolled = { overlayTop: -3000, overlayHeight: 6000, boxHeight: 150, visibleTop: 0, visibleBottom: 800 };
+
+  it("덮개 전체가 보이면 null — 위아래 끝이 딱 맞아도 null", () => {
+    const whole = { overlayTop: 100, overlayHeight: 500, boxHeight: 150 };
+
+    expect(dialogBoxOffset({ ...whole, visibleTop: 0, visibleBottom: 800 })).toBeNull();
+    expect(dialogBoxOffset({ ...whole, visibleTop: 100, visibleBottom: 600 })).toBeNull();
+  });
+
+  it("보이는 띠 높이가 0 이하이면 null", () => {
+    expect(dialogBoxOffset({ ...scrolled, visibleTop: 400, visibleBottom: 400 })).toBeNull();
+    expect(dialogBoxOffset({ ...scrolled, visibleTop: 500, visibleBottom: 400 })).toBeNull();
+  });
+
+  it("덮개의 중간만 보이면 보이는 띠 가운데에 오는 거리를 돌려준다", () => {
+    expect(dialogBoxOffset(scrolled)).toBe(3325);
+  });
+
+  it("띠가 덮개 아래 끝에 걸리면 아래 여백 16px 을 남기는 자리에서 멈춘다", () => {
+    expect(dialogBoxOffset({ ...scrolled, overlayTop: -5900 })).toBe(6000 - 150 - 16);
+  });
+
+  it("띠가 덮개 위 끝에 걸리면 위 여백 16 에서 멈춘다", () => {
+    expect(dialogBoxOffset({ ...scrolled, overlayTop: 700 })).toBe(16);
+  });
+
+  it("상자가 덮개보다 크면 16", () => {
+    expect(dialogBoxOffset({ ...scrolled, overlayTop: -50, overlayHeight: 100 })).toBe(16);
+  });
+
+  it("소수가 나오면 반올림한 정수를 돌려준다", () => {
+    expect(dialogBoxOffset({ ...scrolled, overlayTop: -3000.7 })).toBe(3326);
+    expect(dialogBoxOffset({ ...scrolled, overlayTop: -3000.2 })).toBe(3325);
+  });
+});
+
+describe("useHistoryTabDialog — 상자를 지금 보이는 곳에(NO.847 S9b)", () => {
+  /** jsdom 은 배치를 계산하지 않아 가짜 값을 준다. 값을 바꾸면 다음에 잴 때 반영된다. */
+  type Layout = {
+    scrollerTop: number;
+    scrollerHeight: number;
+    overlayTop: number;
+    overlayHeight: number;
+    boxHeight: number;
+  };
+  // 좁은 상세창: 바깥 칸은 화면 100~700 이고, 탭(덮개)은 6000px 로 늘어 위로 2900px 지나가 있다.
+  // 이때 상자 위 끝은 덮개에서 3225px, marginTop 은 여백 16 을 뺀 3209px.
+  const narrowLayout = (): Layout => ({
+    scrollerTop: 100,
+    scrollerHeight: 600,
+    overlayTop: -2900,
+    overlayHeight: 6000,
+    boxHeight: 150,
+  });
+  const rectOf = (top: number, height: number): DOMRect => ({
+    top,
+    bottom: top + height,
+    height,
+    left: 0,
+    right: 320,
+    width: 320,
+    x: 0,
+    y: top,
+    toJSON: () => ({}),
+  });
+  const fakeRects = (layout: Layout) => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.hasAttribute("data-scroller")) return rectOf(layout.scrollerTop, layout.scrollerHeight);
+      if (this.hasAttribute("data-history-dialog")) return rectOf(layout.overlayTop, layout.overlayHeight);
+      if (this.getAttribute("role") === "dialog") return rectOf(0, layout.boxHeight);
+      return rectOf(0, 0);
+    });
+  };
+  const runFramesNow = () =>
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      callback(0);
+      return 1;
+    });
+  const mountInScroller = async () => {
+    await act(async () => {
+      root.render(
+        <div data-scroller="" style={{ overflowY: "auto" }}>
+          <Harness onApi={record} />
+        </div>,
+      );
+    });
+  };
+  const scroller = () => must(q("[data-scroller]"), "바깥 스크롤 칸");
+  const fire = async (target: EventTarget, type: "scroll" | "resize") => {
+    await act(async () => {
+      target.dispatchEvent(new Event(type));
+    });
+  };
+  const alignment = () => ["items-center", "items-start"].filter((name) => overlay().classList.contains(name));
+  const captureOf = (options: unknown) =>
+    options === true || (typeof options === "object" && options !== null && "capture" in options && options.capture === true);
+  const listenerCalls = (calls: readonly (readonly unknown[])[], type: string) =>
+    calls.filter(([name]) => name === type).map(([, listener, options]) => ({ listener, options }));
+  /** 창을 열었다가 end 로 끝내고, 그 사이 붙이고 뗀 scroll·resize 듣기를 모아 준다. */
+  const listenersAround = async (end: () => Promise<void>) => {
+    const documentAdd = vi.spyOn(document, "addEventListener");
+    const documentRemove = vi.spyOn(document, "removeEventListener");
+    const windowAdd = vi.spyOn(window, "addEventListener");
+    const windowRemove = vi.spyOn(window, "removeEventListener");
+    await mount();
+    await ask("지울까요?");
+    await end();
+    return {
+      scrollAdded: listenerCalls(documentAdd.mock.calls, "scroll"),
+      scrollRemoved: listenerCalls(documentRemove.mock.calls, "scroll"),
+      resizeAdded: listenerCalls(windowAdd.mock.calls, "resize"),
+      resizeRemoved: listenerCalls(windowRemove.mock.calls, "resize"),
+    };
+  };
+  const expectAllRemoved = (seen: Awaited<ReturnType<typeof listenersAround>>) => {
+    expect(seen.scrollAdded.map((call) => call.options)).toEqual([{ capture: true, passive: true }]);
+    expect(seen.scrollRemoved.map((call) => captureOf(call.options))).toEqual([true]);
+    expect(seen.scrollRemoved[0]?.listener).toBe(seen.scrollAdded[0]?.listener);
+    expect(seen.resizeAdded.map((call) => captureOf(call.options))).toEqual([false]);
+    expect(seen.resizeRemoved.map((call) => captureOf(call.options))).toEqual([false]);
+    expect(seen.resizeRemoved[0]?.listener).toBe(seen.resizeAdded[0]?.listener);
+  };
+
+  beforeEach(() => {
+    vi.stubGlobal("innerHeight", 800);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("바깥이 스크롤되는 긴 탭에서는 덮개를 위 정렬로 바꾸고 상자를 보이는 곳 가운데로 내린다", async () => {
+    fakeRects(narrowLayout());
+    await mountInScroller();
+
+    await ask("지울까요?");
+
+    expect(alignment()).toEqual(["items-start"]);
+    expect(box().style.marginTop).toBe("3209px");
+  });
+
+  it("바깥 칸이 화면보다 크면 보이는 띠는 화면(0~innerHeight)까지만이다", async () => {
+    fakeRects({ ...narrowLayout(), scrollerTop: -50, scrollerHeight: 2000, overlayTop: -1900 });
+    await mountInScroller();
+
+    await ask("지울까요?");
+
+    expect(box().style.marginTop).toBe("2209px");
+  });
+
+  it("덮개 전체가 보이면(넓은 상세창) 가운데 정렬 그대로이고 상자에 style 을 주지 않는다", async () => {
+    fakeRects({ ...narrowLayout(), overlayTop: 100, overlayHeight: 600 });
+    await mountInScroller();
+
+    await ask("지울까요?");
+
+    expect(alignment()).toEqual(["items-center"]);
+    expect(box().getAttribute("style")).toBeNull();
+  });
+
+  it("열린 동안 scroll·resize 가 오면 상자 자리를 다시 잰다", async () => {
+    runFramesNow();
+    const layout = narrowLayout();
+    fakeRects(layout);
+    await mountInScroller();
+    await ask("지울까요?");
+
+    layout.scrollerTop = 300;
+    layout.scrollerHeight = 400;
+    await fire(document, "scroll");
+    expect(box().style.marginTop).toBe("3309px");
+
+    vi.stubGlobal("innerHeight", 500);
+    await fire(window, "resize");
+    expect(box().style.marginTop).toBe("3209px");
+  });
+
+  it("바깥 칸에서 난(위로 번지지 않는) scroll 도 잡고, 덮개가 다 보이게 되면 가운데 정렬로 돌아온다", async () => {
+    runFramesNow();
+    const layout = narrowLayout();
+    fakeRects(layout);
+    await mountInScroller();
+    await ask("지울까요?");
+
+    layout.overlayTop = 100;
+    layout.overlayHeight = 600;
+    await fire(scroller(), "scroll");
+
+    expect(alignment()).toEqual(["items-center"]);
+    expect(box().style.marginTop).toBe("");
+  });
+
+  it("한 프레임에 scroll·resize 가 여러 번 와도 한 번만 예약하고, 그 프레임 뒤에는 다시 예약한다", async () => {
+    const frames: FrameRequestCallback[] = [];
+    const requestFrame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => frames.push(callback));
+    const layout = narrowLayout();
+    fakeRects(layout);
+    await mountInScroller();
+    await ask("지울까요?");
+
+    layout.scrollerTop = 300;
+    layout.scrollerHeight = 400;
+    await fire(document, "scroll");
+    await fire(document, "scroll");
+    await fire(window, "resize");
+    expect(requestFrame).toHaveBeenCalledTimes(1);
+    expect(box().style.marginTop).toBe("3209px");
+
+    await act(async () => {
+      must(frames[0], "예약한 프레임")(0);
+    });
+    expect(box().style.marginTop).toBe("3309px");
+
+    await fire(document, "scroll");
+    expect(requestFrame).toHaveBeenCalledTimes(2);
+  });
+
+  it("프레임을 예약해 둔 채 창을 닫으면 그 프레임을 취소한다", async () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 7);
+    const cancelFrame = vi.spyOn(window, "cancelAnimationFrame");
+    await mount();
+    await ask("지울까요?");
+    await fire(document, "scroll");
+
+    await click(buttonOf("취소"));
+
+    expect(cancelFrame.mock.calls).toEqual([[7]]);
+  });
+
+  it("창을 닫으면 document 의 scroll 듣기와 window 의 resize 듣기가 같은 함수·같은 capture 로 빠진다", async () => {
+    const seen = await listenersAround(() => click(buttonOf("취소")));
+
+    expectAllRemoved(seen);
+  });
+
+  it("창이 열린 채 부품이 사라져도 scroll·resize 듣기가 빠진다", async () => {
+    const seen = await listenersAround(async () => {
+      await act(async () => root.unmount());
+    });
+
+    expectAllRemoved(seen);
+  });
+
+  it("배치를 잴 수 없는 기본 jsdom 에서는 상자에 style 이 없고 덮개는 가운데 정렬이다", async () => {
+    await mount();
+
+    await ask("지울까요?");
+
+    expect(box().getAttribute("style")).toBeNull();
+    expect(alignment()).toEqual(["items-center"]);
   });
 });
