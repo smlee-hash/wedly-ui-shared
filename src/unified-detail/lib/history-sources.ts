@@ -15,6 +15,11 @@ export type ListStoreIO = {
   persist(next: UnifiedComment[]): Promise<void>;
   /** 화면을 떠날 때 보내기. 너무 크면 던진다. */
   sendOnLeave?(next: UnifiedComment[]): void;
+  /**
+   * 손에 있는 최신 목록을 바로 읽는 길(통신 없음). 있으면 저장 직전에 마지막으로 읽은 목록 대신 이것을 바탕으로 쓴다 —
+   * 그 사이 위 화면이 새 행을 넘겨 다른 사람의 글이 늘었어도 지우지 않게.
+   */
+  loadNow?(): UnifiedComment[];
 };
 
 export type ListStoreHistoryOptions = {
@@ -105,7 +110,9 @@ export function createListStoreHistoryAdapter(
   const write = (build: (base: UnifiedComment[]) => UnifiedComment[]) => {
     const run = writeTail.then(async () => {
       assertLoaded();
-      const next = build(cache);
+      // 최신 목록을 바로 읽는 길이 있으면 그것이 바탕이다(마지막 읽기 때의 cache 는 옛 것일 수 있다).
+      const base = io.loadNow ? io.loadNow() : cache;
+      const next = build(base);
       pending = next;
       try {
         await io.persist(next);
@@ -237,6 +244,7 @@ export function createOwnFieldHistoryIO({
 }): ListStoreIO {
   return {
     load: async () => parseHistoryValue(read()),
+    loadNow: () => parseHistoryValue(read()),
     persist: async (next) => {
       await write(JSON.stringify(next));
     },

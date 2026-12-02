@@ -192,6 +192,8 @@ type AdapterOpts = {
   /** 정부지원금을 앱 고유 패널로 바꾼다 */
   subsidyPanel?: boolean;
   loadDomainRows?: UnifiedDetailApi["loadDomainRows"];
+  /** 사업자번호 없는 분야의 행 칸 저장 — 안 주면 아무 일도 안 한다 */
+  saveOwnField?: UnifiedDetailApi["saveOwnField"];
   /** 관리자가 만든 새 분야 */
   topCustom?: Array<{ id: string; label: string }>;
 };
@@ -222,7 +224,7 @@ function buildAdapter(opts: AdapterOpts = {}): UnifiedDetailAdapter {
       saveColumnConfig: async () => {},
       loadManagers: async () => [],
       loadBasicStore: async () => null,
-      saveOwnField: async () => {},
+      saveOwnField: opts.saveOwnField ?? (async () => {}),
     } as Partial<UnifiedDetailApi> as UnifiedDetailApi,
     fieldOptions: {} as FieldOptionsBundle,
     ownTieredFieldsPath: () => "synthetic://contract-fields",
@@ -811,6 +813,25 @@ describe("UnifiedDetailView — 통합 「히스토리」·「파일」 위 탭"
     expect(lastProps().sources).not.toBe(failed);
   });
 
+  it("18. 상세가 「못 찾음」(loadDomainRows 가 null)이어도 「히스토리」 탭은 영원히 돌지 않고 빈 줄로 열린다", async () => {
+    // 못 찾음은 실패가 아니다(rowsLoadFailed 가 아님) — 통합이 꺼진 옛 길은 같은 상태에서 빈 줄로 동작한다.
+    const seen = newSeen();
+    const h = await mountView(buildAdapter({ unified: spyConfig(seen), loadDomainRows: async () => null }));
+
+    await click(pill(h.container, "history"));
+    await settle();
+
+    expect(spinnerCount(h.container)).toBe(0);
+    expect(h.container.textContent ?? "").not.toContain("불러오는 중...");
+    expect(fakeCount(h.container)).toBe(1);
+    // 행이 하나도 없어도 연결부는 만들어진다. 자기 분야는 행이 없으면 빠지는 게 원래 규칙이라 나머지 분야만 남는다.
+    expect(fakeHistory(h.container).getAttribute("data-keys")).toBe(GROUP_KEYS.filter((k) => k !== OWN_DOMAIN).join(","));
+    expect(seen.ctx?.rows).toEqual([]);
+    expect(seen.ctx?.allRows).toEqual([]);
+    expect(seen.ctx?.rowsLoadFailed).toBe(false);
+    expect(seen.ctx?.currentUserName).toBe("테스터");
+  });
+
   it("관리자 「탭 편집」 모드에서도 두 알약은 자리를 지키고 편집 대상이 아니다", async () => {
     const h = await mountView(buildAdapter({ unified: {} }), { layout: "compact", admin: true });
 
@@ -837,5 +858,73 @@ describe("UnifiedDetailView — 통합 「히스토리」·「파일」 위 탭"
     expect(withTab.container.querySelectorAll("[data-files-stub]")).toHaveLength(0);
     expect(fakeCount(withTab.container)).toBe(0);
     expect(only(withTab.container, OWN_LABEL).className).toContain(ACTIVE);
+  });
+
+  // 사업자번호가 빈 회사의 분야 기록은 행 칸(uc:<분야>:_history)에 저장된다. 연결부는 저장마다 다시 만들지 않으므로
+  // 상위 화면이 다른 직원의 메모가 담긴 새 행을 넘겨도 옛 행을 읽다가 그 메모를 지워 버리던 결함을 막는다.
+  describe("19. 사업자번호 없는 회사 — 새 행이 와도 다른 직원의 메모를 지우지 않는다", () => {
+    const FIELD = `uc:${SUBSIDY}:_history`;
+    const memo = (id: string, name: string, text: string) => ({
+      id,
+      name,
+      text,
+      createdAt: "2026-12-02T00:00:00.000Z",
+      source: "erp",
+    });
+    const B_MEMO = memo("b-1", "직원 B", "B 의 메모");
+    const rowWithB = () => makeRow("row-1", { [FIELD]: JSON.stringify([B_MEMO]) });
+    const savedTexts = (saveOwnField: ReturnType<typeof vi.fn<UnifiedDetailApi["saveOwnField"]>>) => {
+      expect(saveOwnField).toHaveBeenCalledTimes(1);
+      expect(saveOwnField.mock.calls[0]?.[0]).toBe("row-1");
+      expect(saveOwnField.mock.calls[0]?.[1]).toBe(FIELD);
+      return (JSON.parse(String(saveOwnField.mock.calls[0]?.[2])) as Array<{ text: string }>).map((c) => c.text);
+    };
+    const subsidySource = () => {
+      const found = lastProps().sources.find((s) => s.key === SUBSIDY);
+      if (!found) throw new Error("정부지원금 연결부가 없음");
+      return found;
+    };
+
+    it("새 행이 온 뒤 분야 기록을 읽고 메모를 등록하면 B 의 메모와 새 메모가 둘 다 저장된다", async () => {
+      const saveOwnField = vi.fn<UnifiedDetailApi["saveOwnField"]>(async () => {});
+      const adapter = buildAdapter({ unified: {}, loadDomainRows: async () => null, saveOwnField });
+      const h = await mountView(adapter);
+      await click(pill(h.container, "history"));
+      const before = lastProps().sources;
+
+      // 같은 회사의 새 행 — 연결부는 다시 만들어지지 않는다(저장 때마다 다시 읽는 일을 막으려고 그 칸은 서명에서 뺀다).
+      await h.rerender(rowWithB(), adapter);
+      expect(lastProps().sources).toBe(before);
+
+      const source = subsidySource();
+      await act(async () => {
+        const { comments } = await source.adapter.fetch();
+        expect(comments.map((c) => c.text)).toEqual(["B 의 메모"]);
+      });
+      await act(async () => {
+        await source.adapter.create({ text: "A 의 새 메모" });
+      });
+
+      expect(savedTexts(saveOwnField)).toEqual(["B 의 메모", "A 의 새 메모"]);
+    });
+
+    it("탭을 먼저 열어 읽어 둔 뒤 새 행이 와도, 저장은 마지막으로 읽은 목록이 아니라 지금 행 위에 쓴다", async () => {
+      const saveOwnField = vi.fn<UnifiedDetailApi["saveOwnField"]>(async () => {});
+      const adapter = buildAdapter({ unified: {}, loadDomainRows: async () => null, saveOwnField });
+      const h = await mountView(adapter);
+      await click(pill(h.container, "history"));
+      const source = subsidySource();
+      await act(async () => {
+        const { comments } = await source.adapter.fetch();
+        expect(comments).toEqual([]);
+      });
+
+      await h.rerender(rowWithB(), adapter);
+      await act(async () => {
+        await source.adapter.create({ text: "A 의 새 메모" });
+      });
+
+      expect(savedTexts(saveOwnField)).toEqual(["B 의 메모", "A 의 새 메모"]);
+    });
   });
 });
