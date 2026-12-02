@@ -4248,6 +4248,9 @@ export default function UnifiedDetailView({
       ]),
     ]);
   }
+  // 사업자번호 없는 분야가 방금 저장한 히스토리 칸 값 — 연결부는 저장 뒤 다시 만들지 않으므로 여기에 기억한다.
+  // 열쇠에 entryId 가 들어가 회사가 바뀌어도 섞이지 않으니 비우지 않는다.
+  const ownFieldCacheRef = useRef(new Map<string, { base: unknown; written: string }>());
   const [historyBuilt, setHistoryBuilt] = useState<{ sig: string; value: DetailHistorySources } | null>(null);
   if (historySig === null) {
     // 꺼졌거나 상세·이름이 아직 없다 — 옛 연결부를 비워, 다시 준비되면 새로 만든다(대상·어댑터가 바뀐 경우 포함).
@@ -4270,6 +4273,7 @@ export default function UnifiedDetailView({
         historyApi,
         config: unifiedCfg,
         rowsLoadFailed,
+        ownFieldCache: ownFieldCacheRef.current,
       }),
     });
   }
@@ -4289,7 +4293,10 @@ export default function UnifiedDetailView({
       if (!g) return false;
       // 분야에 히스토리(엔티티 댓글)가 있는지 — 그 분야 도메인 행들의 _commentCount 합으로 판정.
       // 서버는 댓글 수를 행 값(row) 안에 싣는다(ERP customer-360-fast). 바깥을 읽으면 늘 「없음」이라 우선 분야가 무시됐다.
-      return rowsOfGroup(detail, g).some((r) => Number(r.row?._commentCount) > 0);
+      // 댓글 수를 행 바깥에 싣는 앱도 있어 row 에 없으면 행 바깥 값을 읽는다.
+      return rowsOfGroup(detail, g).some(
+        (r) => Number(r.row?._commentCount ?? Reflect.get(r, "_commentCount")) > 0,
+      );
     };
     const target =
       pickHistoryTargetGroup(orderedKeys, groupHasHistory, historyPreferredGroup) ??

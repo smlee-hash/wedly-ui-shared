@@ -42,6 +42,12 @@ export type DetailHistorySourcesInput = {
   rowsLoadFailed?: boolean;
   /** 시험용 — 분야 공용 보관함 통로에 넘긴다 */
   fetchImpl?: typeof fetch;
+  /**
+   * 사업자번호 없는 분야가 방금 저장한 히스토리 칸 값을 기억해 두는 곳(열쇠 `entryId|칸이름`).
+   * 연결부는 저장 뒤 다시 만들지 않아 처음 받은 행 사진을 계속 읽으므로, 이것이 없으면
+   * 저장 뒤 탭을 나갔다 올 때 옛 값을 읽고 다음 저장이 방금 쓴 글을 덮어 지운다. 없으면 기억하지 않는다.
+   */
+  ownFieldCache?: Map<string, { base: unknown; written: string }>;
 };
 
 export type DetailHistorySources = {
@@ -75,6 +81,7 @@ export function buildDetailHistorySources(input: DetailHistorySourcesInput): Det
     config,
     rowsLoadFailed = false,
     fetchImpl,
+    ownFieldCache,
   } = input;
   const readOnlyKeys = new Set(config.readOnlyGroups ?? []);
   const ownSource = config.ownSource ?? "erp";
@@ -133,7 +140,15 @@ export function buildDetailHistorySources(input: DetailHistorySourcesInput): Det
 
     // 5 그 밖은 행이 없어도 만든다. 사업자번호가 있으면 분야 공용 보관함, 없으면 행의 히스토리 칸.
     const field = `uc:${group.key}:_history`;
-    const fallback = parseHistoryValue(primaryRow[field]);
+    const cacheKey = `${entryId ?? ""}|${field}`;
+    // 행이 아직 새로 안 왔으면(저장할 때 본 행 값 그대로) 방금 저장한 값을, 행이 새로 왔으면 행 값을 믿고 기억을 버린다.
+    const readOwn = (): unknown => {
+      const hit = ownFieldCache?.get(cacheKey);
+      if (hit && Object.is(primaryRow[field], hit.base)) return hit.written;
+      if (hit) ownFieldCache?.delete(cacheKey);
+      return primaryRow[field];
+    };
+    const fallback = parseHistoryValue(bizno ? primaryRow[field] : readOwn());
     const io = bizno
       ? createSectionStoreHistoryIO({
           bizno,
@@ -143,10 +158,12 @@ export function buildDetailHistorySources(input: DetailHistorySourcesInput): Det
           ...(fetchImpl ? { fetchImpl } : {}),
         })
       : createOwnFieldHistoryIO({
-          read: () => primaryRow[field],
+          read: readOwn,
           write: async (json) => {
             if (!entryId) throw makePersistError("server", "저장 대상을 찾지 못했습니다.");
             await adapter.api.saveOwnField(entryId, field, json);
+            // 저장이 성공한 뒤에만 기억한다 — 실패하면 기억하지 않는다.
+            ownFieldCache?.set(cacheKey, { base: primaryRow[field], written: json });
             onSaved();
           },
         });
