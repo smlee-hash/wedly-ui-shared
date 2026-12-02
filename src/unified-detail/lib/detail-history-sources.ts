@@ -1,0 +1,190 @@
+// 상세창이 「히스토리」 탭 하나에 넘길 분야별 연결부 목록을 만든다. 화면 없음.
+// 저장 위치는 분야마다 지금 상세창 그대로 둔다 —
+//   경정청구(자기 분야)는 행 댓글 통로, 다른 분야는 사업자번호가 있으면 분야 공용 보관함, 없으면 행의 히스토리 칸.
+import { makePersistError } from "../../lib/persist-failure";
+import type { UnifiedDetailAdapter, UnifiedHistoryConfig } from "../adapter-types";
+import type { UnifiedHistoryTabSource } from "../UnifiedHistoryTab";
+import {
+  makeCommentHistoryAdapter,
+  toUnifiedComments,
+  type DbComment,
+  type HistoryPanelApi,
+} from "./comment-history-adapter";
+import type { DomainRowLite } from "./customer-detail";
+import type { DomainGroup } from "./domain-config";
+import {
+  createListStoreHistoryAdapter,
+  createOwnFieldHistoryIO,
+  createSectionStoreHistoryIO,
+  parseHistoryValue,
+} from "./history-sources";
+import { normalizeBizno } from "./secstore";
+
+/** 다른 앱 글 딱지 기본값 — 앱이 config.sourceBadge 로 바꾸지 않으면 이것을 쓴다. */
+export const DEFAULT_UNIFIED_SOURCE_BADGE = { label: "HIVE", isForeign: (s?: string) => s === "hive" };
+
+export type DetailHistorySourcesInput = {
+  /** 보여 줄 분야 묶음(화면 순서) */
+  groups: DomainGroup[];
+  /** 사용자 정의 분야 키 — 빼고 만든다 */
+  customIds: ReadonlySet<string>;
+  rowsOf: (group: DomainGroup) => DomainRowLite[];
+  allRows: DomainRowLite[];
+  primaryRow: Record<string, unknown>;
+  entryId: string;
+  isAdmin: boolean;
+  currentUserName: string;
+  onSaved: () => void;
+  adapter: UnifiedDetailAdapter;
+  historyApi: HistoryPanelApi;
+  config: UnifiedHistoryConfig;
+  /** ctx.rowsLoadFailed 로 그대로 넘긴다(없으면 false) */
+  rowsLoadFailed?: boolean;
+  /** 시험용 — 분야 공용 보관함 통로에 넘긴다 */
+  fetchImpl?: typeof fetch;
+  /**
+   * 사업자번호 없는 분야가 방금 저장한 히스토리 칸 값을 기억해 두는 곳(열쇠 `entryId|칸이름`).
+   * 연결부는 저장 뒤 다시 만들지 않아 처음 받은 행 사진을 계속 읽으므로, 이것이 없으면
+   * 저장 뒤 탭을 나갔다 올 때 옛 값을 읽고 다음 저장이 방금 쓴 글을 덮어 지운다. 없으면 기억하지 않는다.
+   */
+  ownFieldCache?: Map<string, { base: unknown; written: string }>;
+};
+
+export type DetailHistorySources = {
+  /** 분야 묶음 순서대로의 연결부 */
+  sources: UnifiedHistoryTabSource[];
+  /**
+   * 사업자번호가 없어 행의 히스토리 칸에 저장하는 분야 키.
+   * 앞의 「이 화면에만 저장」 안내를 띄울지 정하는 데 쓴다 — 비어 있으면 띄울 까닭이 없다.
+   * (연결부 목록만으로는 앱 설정으로 만든 연결부와 가를 수 없어 만들 때 함께 적어 둔다.)
+   */
+  ownFieldKeys: string[];
+};
+
+/**
+ * 분야 묶음마다 아래 첫 번째로 맞는 규칙 하나로 연결부를 만든다. 부를 때마다 새 연결부를 만든다 —
+ * 언제 다시 부를지는 부르는 쪽이 정한다.
+ */
+export function buildDetailHistorySources(input: DetailHistorySourcesInput): DetailHistorySources {
+  const {
+    groups,
+    customIds,
+    rowsOf,
+    allRows,
+    primaryRow,
+    entryId,
+    isAdmin,
+    currentUserName,
+    onSaved,
+    adapter,
+    historyApi,
+    config,
+    rowsLoadFailed = false,
+    fetchImpl,
+    ownFieldCache,
+  } = input;
+  const readOnlyKeys = new Set(config.readOnlyGroups ?? []);
+  const ownSource = config.ownSource ?? "erp";
+  const bizno = normalizeBizno(primaryRow["15사업자번호"]);
+  const sources: UnifiedHistoryTabSource[] = [];
+  const ownFieldKeys: string[] = [];
+
+  for (const group of groups) {
+    // 1 사용자 정의 분야는 뺀다.
+    if (customIds.has(group.key)) continue;
+    const readOnly = readOnlyKeys.has(group.key);
+
+    // 2 앱이 준 연결부가 먼저다(자기 분야·커스텀 패널 분야도). null 이면 통합 히스토리에서 뺀다.
+    const fromApp = config.sources?.[group.key];
+    if (fromApp) {
+      const spec = fromApp({
+        group,
+        rows: rowsOf(group),
+        allRows,
+        primaryRow,
+        entryId,
+        isAdmin,
+        currentUserName,
+        onSaved,
+        adapter,
+        rowsLoadFailed,
+      });
+      if (spec === null) continue;
+      sources.push({ ...spec, key: group.key, label: group.label, writable: spec.writable && !readOnly });
+      continue;
+    }
+
+    // 3 앱 고유 패널 분야는 히스토리 저장소도 앱 고유라 여기서 못 만든다 — 앱이 2번으로 줘야 한다.
+    if (adapter.components.sectionPanels?.[group.key] || adapter.components.sectionHistoryPanels?.[group.key]) continue;
+
+    // 4 자기 분야(경정청구)는 행 댓글 통로. 행이 없으면 뺀다.
+    if (group.key === adapter.ownDomain) {
+      const first = rowsOf(group)[0];
+      if (!first) continue;
+      const rawComments = first.row._comments;
+      // 카톡 보고문은 통로가 있을 때만 단다 — 없으면 속성 자체를 두지 않는다.
+      const buildReport = historyApi.buildKakaoReport;
+      sources.push({
+        key: group.key,
+        label: group.label,
+        adapter: makeCommentHistoryAdapter(first.entryId, currentUserName, historyApi, ownSource),
+        writable: !readOnly,
+        poll: true,
+        seed: toUnifiedComments(Array.isArray(rawComments) ? (rawComments as DbComment[]) : []),
+        ...(buildReport
+          ? { buildKakaoReport: (originalId: string) => buildReport.call(historyApi, first.entryId, originalId) }
+          : {}),
+      });
+      continue;
+    }
+
+    // 5 그 밖은 행이 없어도 만든다. 사업자번호가 있으면 분야 공용 보관함, 없으면 행의 히스토리 칸.
+    const field = `uc:${group.key}:_history`;
+    const cacheKey = `${entryId ?? ""}|${field}`;
+    // 행이 아직 새로 안 왔으면(저장할 때 본 행 값 그대로) 방금 저장한 값을, 행이 새로 왔으면 행 값을 믿고 기억을 버린다.
+    const readOwn = (): unknown => {
+      const hit = ownFieldCache?.get(cacheKey);
+      if (hit && Object.is(primaryRow[field], hit.base)) return hit.written;
+      if (hit) ownFieldCache?.delete(cacheKey);
+      return primaryRow[field];
+    };
+    const fallback = parseHistoryValue(bizno ? primaryRow[field] : readOwn());
+    const io = bizno
+      ? createSectionStoreHistoryIO({
+          bizno,
+          sectionKey: group.key,
+          fallback: () => fallback,
+          onSaved,
+          ...(fetchImpl ? { fetchImpl } : {}),
+        })
+      : createOwnFieldHistoryIO({
+          read: readOwn,
+          write: async (json) => {
+            if (!entryId) throw makePersistError("server", "저장 대상을 찾지 못했습니다.");
+            await adapter.api.saveOwnField(entryId, field, json);
+            // 저장이 성공한 뒤에만 기억한다 — 실패하면 기억하지 않는다.
+            ownFieldCache?.set(cacheKey, { base: primaryRow[field], written: json });
+            onSaved();
+          },
+        });
+    const list = createListStoreHistoryAdapter({
+      io,
+      ownSource,
+      currentUserName,
+      uploadImage: (file) => historyApi.uploadImage(file).then((r) => r.url),
+    });
+    sources.push({
+      key: group.key,
+      label: group.label,
+      adapter: list,
+      writable: !readOnly,
+      poll: false,
+      // 씨앗은 사업자번호가 없을 때만 — 보관함이 있는 분야는 읽기가 끝난 뒤에 보여 준다.
+      ...(bizno ? {} : { seed: fallback }),
+      ...(list.sendDraftOnLeave ? { sendDraftOnLeave: list.sendDraftOnLeave } : {}),
+    });
+    if (!bizno) ownFieldKeys.push(group.key);
+  }
+
+  return { sources, ownFieldKeys };
+}
