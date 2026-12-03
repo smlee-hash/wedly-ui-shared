@@ -41,6 +41,11 @@ export type UnifiedHistorySource = {
    * 메모 하나로 몰래 항목이 생기지 않게, 사람이 직접 고를 때만 기록할 곳이 된다.
    */
   createsOnFirstWrite?: boolean;
+  /**
+   * true 면 관리자가 이 분야의 남의 기록·다른 앱 기록도 고치고 지운다. 없으면 자기 기록만.
+   * 분야마다 예전 패널이 관리자 권한을 넘겼는지를 그대로 옮긴다(정부지원금만 넘겼다 — NO.847 요청 21줄).
+   */
+  adminCanModify?: boolean;
 };
 
 export type UnifiedHistoryState = {
@@ -62,6 +67,8 @@ export type UnifiedHistoryAdapterOptions = {
   /** 안내 문구에 쓸 분야 이름(없으면 키 그대로) */
   labelOf?: (key: string) => string;
   onChange?: (state: UnifiedHistoryState) => void;
+  /** 고치기·지우기가 성공한 뒤, 그 기록을 가진 분야와 함께 불린다 */
+  onModified?: (kind: "edit" | "remove", domain: string) => void;
 };
 
 export type UnifiedHistoryAdapter = HistoryAdapter & {
@@ -81,7 +88,7 @@ async function safely<T>(run: () => Promise<T>): Promise<T> {
 }
 
 export function createUnifiedHistoryAdapter(opts: UnifiedHistoryAdapterOptions): UnifiedHistoryAdapter {
-  const { getFilter, getComposeDomain, labelOf, onChange } = opts;
+  const { getFilter, getComposeDomain, labelOf, onChange, onModified } = opts;
   // 받은 배열을 그대로 쥐지 않는다 — 밖에서 바꿔도 여기는 안 바뀐다.
   const sources = [...opts.sources];
   const byKey = new Map<string, UnifiedHistorySource>();
@@ -197,6 +204,7 @@ export function createUnifiedHistoryAdapter(opts: UnifiedHistoryAdapterOptions):
 
   // 고치기·지우기 공통 — 그 기록이 든 분야 하나에만 보낸다.
   const modify = async (
+    kind: "edit" | "remove",
     commentId: string,
     send: (adapter: UnifiedHistorySource["adapter"], id: string, expected: ExpectedHistoryComment) => Promise<UnifiedComment[]>,
   ) => {
@@ -214,6 +222,7 @@ export function createUnifiedHistoryAdapter(opts: UnifiedHistoryAdapterOptions):
     const comments = await send(source.adapter, item.originalId, expected);
     confirmWrite(source.key, comments);
     onChange?.(state());
+    onModified?.(kind, source.key);
     return view();
   };
 
@@ -221,8 +230,9 @@ export function createUnifiedHistoryAdapter(opts: UnifiedHistoryAdapterOptions):
     fetch: readAll,
     create,
     edit: ({ commentId, text }) =>
-      modify(commentId, (target, id, expected) => target.edit({ commentId: id, text, expected })),
-    remove: ({ commentId }) => modify(commentId, (target, id, expected) => target.remove({ commentId: id, expected })),
+      modify("edit", commentId, (target, id, expected) => target.edit({ commentId: id, text, expected })),
+    remove: ({ commentId }) =>
+      modify("remove", commentId, (target, id, expected) => target.remove({ commentId: id, expected })),
     state,
     writableDomains,
     findItem,

@@ -51,7 +51,14 @@ type FakeSource = UnifiedHistoryTabSource & {
 function makeSource(
   key: string,
   initial: UnifiedComment[],
-  opts: { label?: string; writable?: boolean; poll?: boolean; seed?: UnifiedComment[]; sendDraftOnLeave?: SendDraft } = {},
+  opts: {
+    label?: string;
+    writable?: boolean;
+    poll?: boolean;
+    seed?: UnifiedComment[];
+    sendDraftOnLeave?: SendDraft;
+    adminCanModify?: boolean;
+  } = {},
 ): FakeSource {
   let list = [...initial];
   let serial = 0;
@@ -77,6 +84,7 @@ function makeSource(
     poll: opts.poll,
     seed: opts.seed,
     sendDraftOnLeave: opts.sendDraftOnLeave,
+    adminCanModify: opts.adminCanModify,
     fetch,
     create,
     edit,
@@ -1419,5 +1427,88 @@ describe("UnifiedHistoryTab — 첫 글이 새 항목을 만드는 분야", () =
     expect(must(q("[data-history-readonly-notice]"), "잠금 안내").textContent).toBe(
       "이 앱에서는 히스토리를 쓸 수 없습니다.",
     );
+  });
+});
+
+describe("UnifiedHistoryTab — 관리자 고치기 범위(분야별 예전 규칙 그대로)", () => {
+  // 남이 쓴 기록 — 경정청구는 예전 패널이 관리자 권한을 넘기지 않아 본인만, 정부지원금은 관리자도 고쳤다.
+  const OTHER_TAX = { ...mk("o-tax", "남이 쓴 경정청구 기록", 6), name: "다른 사람" };
+  const OTHER_GOV = { ...mk("o-gov", "남이 쓴 정부지원금 기록", 7), name: "다른 사람" };
+  const OTHER_BOTH = { ...mk("o-both", "남이 두 곳에 쓴 기록", 8), name: "다른 사람" };
+  const FOREIGN_TAX = { ...mk("f-tax", "다른 앱에서 쓴 경정청구 기록", 9), source: "hive" };
+  const FOREIGN_GOV = { ...mk("f-gov", "다른 앱에서 쓴 정부지원금 기록", 10), source: "hive" };
+  const adminSet = () => {
+    const tax = makeSource("tax", [TAX_ONLY, OTHER_TAX, OTHER_BOTH, FOREIGN_TAX]);
+    const gov = makeSource("gov", [GOV_ONLY, OTHER_GOV, OTHER_BOTH, FOREIGN_GOV], { adminCanModify: true });
+    return { tax, gov, sources: [tax, gov] };
+  };
+  const buttonsOf = (text: string) => {
+    const item = itemOf(text);
+    return [item.querySelector(EDIT) !== null, item.querySelector(DELETE) !== null];
+  };
+
+  it("관리자라도 adminCanModify 가 없는 분야의 남의 기록·다른 앱 기록에는 단추가 없고, 허락한 분야에는 있다 — 내 기록은 늘 있다", async () => {
+    const set = adminSet();
+    await render(set.sources, { isAdmin: true, ownSource: "erp" });
+
+    expect(buttonsOf(OTHER_TAX.text)).toEqual([false, false]);
+    expect(buttonsOf(FOREIGN_TAX.text)).toEqual([false, false]);
+    expect(buttonsOf(OTHER_GOV.text)).toEqual([true, true]);
+    expect(buttonsOf(FOREIGN_GOV.text)).toEqual([true, true]);
+    expect(buttonsOf(TAX_ONLY.text)).toEqual([true, true]);
+    expect(buttonsOf(GOV_ONLY.text)).toEqual([true, true]);
+  });
+
+  it("관리자가 아니면 허락한 분야라도 남의 기록·다른 앱 기록에 단추가 없다", async () => {
+    const set = adminSet();
+    await render(set.sources, { isAdmin: false, ownSource: "erp" });
+
+    expect(buttonsOf(OTHER_GOV.text)).toEqual([false, false]);
+    expect(buttonsOf(FOREIGN_GOV.text)).toEqual([false, false]);
+    expect(buttonsOf(OTHER_TAX.text)).toEqual([false, false]);
+    expect(buttonsOf(TAX_ONLY.text)).toEqual([true, true]);
+  });
+
+  it("두 분야에 있는 남의 기록은 단추가 정한 분야의 규칙을 따른다 — 경정청구 단추에서는 없고 정부지원금 단추에서는 있다", async () => {
+    const set = adminSet();
+    await render(set.sources, { isAdmin: true, ownSource: "erp" });
+
+    // 「전체」에서는 허락한 분야가 하나라도 있으면 단추가 있고, 누르면 분야를 먼저 고르라고 한다.
+    expect(buttonsOf(OTHER_BOTH.text)).toEqual([true, true]);
+    await click(filterButton("tax"), "경정청구 단추");
+    expect(buttonsOf(OTHER_BOTH.text)).toEqual([false, false]);
+    await click(filterButton("gov"), "정부지원금 단추");
+    expect(buttonsOf(OTHER_BOTH.text)).toEqual([true, true]);
+  });
+});
+
+describe("UnifiedHistoryTab — 고치기·지우기 뒤 알림", () => {
+  it("고친 내용을 저장하면 「고친 내용을 저장했습니다.」, 지우면 「<분야> 히스토리에서 지웠습니다.」가 뜨고 2200ms 뒤 사라진다", async () => {
+    const set = makeSet();
+    await render(set.sources);
+
+    await click(itemOf(TAX_ONLY.text).querySelector(EDIT), "경정청구 기록의 수정 단추");
+    const editBox = must(
+      qAll("textarea").find((t) => (t as HTMLTextAreaElement).value === TAX_ONLY.text),
+      "수정 칸",
+    ) as HTMLTextAreaElement;
+    await typeInto(editBox, "고친 글");
+    await click(qAll("button").find((b) => b.textContent === "저장"), "저장 단추");
+    expect(must(toast(), "수정 알림").textContent).toBe("고친 내용을 저장했습니다.");
+    await settle(2200);
+    expect(toast()).toBeNull();
+
+    await click(itemOf(GOV_ONLY.text).querySelector(DELETE), "정부지원금 기록의 삭제 단추");
+    expect(must(toast(), "삭제 알림").textContent).toBe("정부지원금 히스토리에서 지웠습니다.");
+  });
+
+  it("고치기·지우기가 실패하면 알림이 뜨지 않는다", async () => {
+    const set = makeSet();
+    set.gov.remove.mockRejectedValueOnce(new Error("지우기 실패"));
+    await render(set.sources);
+
+    await click(itemOf(GOV_ONLY.text).querySelector(DELETE), "정부지원금 기록의 삭제 단추");
+    expect(alertDialog).toHaveBeenCalledTimes(1);
+    expect(toast()).toBeNull();
   });
 });
