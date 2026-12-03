@@ -74,9 +74,12 @@ describe("★카톡 보고 알약 + 대화상자", () => {
   const RAW_TW = /(bg|text|border)-(red|green|blue|gray|slate|amber|yellow|sky|indigo)-\d{2,3}/;
 
   it("카톡 보고 단추는 hover 숨김 그룹 밖에 있다", () => {
-    const hoverOpen = panel.indexOf('focus-within:opacity-100 transition">');
+    // 수정·삭제·공유를 묶는 바깥 칸. 합친 히스토리는 안쪽 묶음이 따로 흐려지므로 바깥 칸의 닫는 자리(같은 들여쓰기)까지 본다.
+    const hoverOpen = panel.indexOf('<div className={integrated ? "inline-flex items-center gap-1" : ACTION_REVEAL_GROUP}>');
     expect(hoverOpen).toBeGreaterThan(-1);
-    const hoverClose = panel.indexOf("</div>", hoverOpen);
+    const indent = " ".repeat(hoverOpen - panel.lastIndexOf("\n", hoverOpen) - 1);
+    const hoverClose = panel.indexOf(`\n${indent}</div>`, hoverOpen);
+    expect(hoverClose).toBeGreaterThan(hoverOpen);
     const kakaoSpan = panel.indexOf("<span>카톡 보고</span>");
     expect(kakaoSpan).toBeGreaterThan(hoverClose);
 
@@ -85,6 +88,8 @@ describe("★카톡 보고 알약 + 대화상자", () => {
     const btn = panel.slice(btnStart, btnEnd);
     expect(btn).toContain("카톡 보고");
     expect(btn).not.toContain("group-hover/comment:opacity-100");
+    expect(btn).not.toContain("ACTION_REVEAL_GROUP");
+    expect(btn).not.toContain("DIM_ACTION_GROUP");
   });
 
   it("KakaoReportDialog 에 raw Tailwind 색이 없다", () => {

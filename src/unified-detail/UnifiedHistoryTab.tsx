@@ -48,6 +48,10 @@ export type UnifiedHistoryTabProps = {
   sources: UnifiedHistoryTabSource[];
   /** 처음 눌려 있을 단추. 처음 그릴 때만 읽는다. */
   initialFilter?: string;
+  /** 처음 직접 골라 둘 기록할 곳. 처음 그릴 때만 읽고, 쓸 수 있는 분야 키가 아니면 없는 셈 친다. */
+  initialPicked?: string | null;
+  /** 단추를 누르거나 기록할 곳을 고를 때마다, 그때 눌린 단추와 고른 곳(단추를 누르면 고른 곳은 null)을 알린다. */
+  onViewChange?: (view: { filter: string; picked: string | null }) => void;
   /** 「전체」일 때 기록할 곳 기본값(마지막으로 본 분야) */
   contextDomain?: string | null;
   currentUserName: string;
@@ -76,7 +80,7 @@ const DOT_CLASSES = [
   "bg-wedly-accent",
   "bg-wedly-green",
   "bg-wedly-purple",
-  "bg-wedly-gold",
+  "bg-wedly-gold-ink",
   "bg-wedly-navy",
   "bg-wedly-teal",
   "bg-wedly-orange",
@@ -89,6 +93,7 @@ const FILTER_BUTTON_PRESSED = " border-wedly-bd-blue bg-wedly-bg-blue text-wedly
 const FILTER_BUTTON_IDLE = " border-wedly-bd bg-white text-wedly-t2 hover:bg-wedly-bg-gray";
 
 const TOAST_MS = 2200;
+const EDIT_TOAST = "고친 내용을 저장했습니다.";
 const DELETE_FALLBACK_MESSAGE = "이 기록을 지웁니다. 지운 기록은 되돌릴 수 없습니다.";
 const KAKAO_UNAVAILABLE_MESSAGE = "이 기록은 카톡 보고문을 만들 수 없습니다.";
 
@@ -114,6 +119,8 @@ function Dot({ colorClass }: { colorClass: string }) {
 export function UnifiedHistoryTab({
   sources,
   initialFilter,
+  initialPicked,
+  onViewChange,
   contextDomain = null,
   currentUserName,
   ownSource,
@@ -142,10 +149,18 @@ export function UnifiedHistoryTab({
       ? initialFilter
       : ALL_DOMAIN_FILTER,
   );
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(() =>
+    initialPicked !== undefined &&
+    initialPicked !== null &&
+    sources.some((source) => source.key === initialPicked && source.writable)
+      ? initialPicked
+      : null,
+  );
+  // 단추를 누를 때마다 1 늘어난다 — 공용 패널이 열려 있던 고치기 칸을 닫는 신호(같은 단추를 다시 눌러도 닫는다).
+  const [buttonPressCount, setButtonPressCount] = useState(0);
   // 연결부는 부를 때마다 지금 값을 읽어야 해서 ref 에도 둔다. ref 는 처리기·효과 안에서만 바꾼다.
   const filterRef = useRef(filter);
-  const pickedRef = useRef<string | null>(null);
+  const pickedRef = useRef<string | null>(picked);
   const contextRef = useRef<string | null>(contextDomain);
   useLayoutEffect(() => {
     contextRef.current = contextDomain;
@@ -154,6 +169,24 @@ export function UnifiedHistoryTab({
   // 연결부가 알려 준 상태. 어느 sources 의 것인지 함께 담아, sources 가 바뀌면 옛 것은 없는 셈 친다.
   const [pack, setPack] = useState<{ owner: UnifiedHistoryTabSource[]; state: UnifiedHistoryState } | null>(null);
   const uState = pack !== null && pack.owner === sources ? pack.state : null;
+
+  // ── 쓰기·고치기·지우기 뒤 알림 — 새 알림이 오면 앞 타이머를 지우고 다시 센다 ──
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    },
+    [],
+  );
+  const showToast = useCallback((text: string) => {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    setToast(text);
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setToast(null);
+    }, TOAST_MS);
+  }, []);
 
   const adapter = useMemo(() => {
     const writableKeys = sources.filter((source) => source.writable).map((source) => source.key);
@@ -176,8 +209,10 @@ export function UnifiedHistoryTab({
         }),
       labelOf: (key) => labelFor(sources, key),
       onChange: (state) => setPack({ owner: sources, state }),
+      onModified: (kind, domain) =>
+        showToast(kind === "edit" ? EDIT_TOAST : `${labelFor(sources, domain)} 히스토리에서 지웠습니다.`),
     });
-  }, [sources]);
+  }, [sources, showToast]);
 
   const activeFilter =
     filter === ALL_DOMAIN_FILTER || sources.some((source) => source.key === filter) ? filter : ALL_DOMAIN_FILTER;
@@ -219,10 +254,13 @@ export function UnifiedHistoryTab({
     pickedRef.current = null;
     setFilter(value);
     setPicked(null);
+    setButtonPressCount((count) => count + 1);
+    onViewChange?.({ filter: value, picked: null });
   };
   const choosePicked = (value: string) => {
     pickedRef.current = value;
     setPicked(value);
+    onViewChange?.({ filter: activeFilter, picked: value });
   };
 
   // ── 분야 딱지 ──
@@ -252,10 +290,16 @@ export function UnifiedHistoryTab({
     return item ? { item, owner: resolveOwnerDomain(item, { filter: activeFilter, writable }) } : null;
   };
   // 첫 읽기 전에는 묶음 연결부가 그 기록을 아직 몰라서 고치거나 지울 수 없다.
+  // 이 앱에서 내가 쓴 기록이 아니면 관리자 권한으로만 고치는데, 그 기록을 가진 분야가 허락할 때만이다.
+  // 두 분야로 정해지지 않은 기록은 허락한 분야가 하나라도 있으면 단추를 두고, 누르면 분야를 먼저 고르게 한다.
   const canModifyItem = (c: UnifiedComment) => {
     if (uState === null) return false;
     const found = ownerOf(c);
-    return found !== null && found.owner.kind !== "none";
+    if (found === null || found.owner.kind === "none") return false;
+    const foreign = !!(c.source && ownSource && c.source !== ownSource);
+    if (!foreign && !!currentUserName && c.name === currentUserName) return true;
+    const domains = found.owner.kind === "domain" ? [found.owner.domain] : found.owner.domains;
+    return domains.some((key) => sources.find((source) => source.key === key)?.adminCanModify === true);
   };
   const beforeModify = (c: UnifiedComment) => {
     const found = ownerOf(c);
@@ -363,23 +407,6 @@ export function UnifiedHistoryTab({
   const shownComposerExtra =
     (compose === null ? undefined : sources.find((source) => source.key === compose)?.composerExtra) ?? composerExtra;
 
-  // ── 보낸 뒤 알림 — 새 알림이 오면 앞 타이머를 지우고 다시 센다 ──
-  const [toast, setToast] = useState<string | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
-  useEffect(
-    () => () => {
-      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-    },
-    [],
-  );
-  const showToast = useCallback((text: string) => {
-    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-    setToast(text);
-    toastTimerRef.current = window.setTimeout(() => {
-      toastTimerRef.current = null;
-      setToast(null);
-    }, TOAST_MS);
-  }, []);
   const handleSent = async (text: string) => {
     const domain = adapter.lastWriteDomain();
     // 저장이 성공한 뒤에는 늘 있다. 타입을 좁히려고 둔다.
@@ -499,6 +526,7 @@ export function UnifiedHistoryTab({
           beforeModify={beforeModify}
           deleteConfirm={deleteConfirm}
           composerTop={composerTop}
+          editResetKey={buttonPressCount}
           composerPlaceholder={composerPlaceholder}
           emptyText={emptyText}
           readOnly={compose === null}

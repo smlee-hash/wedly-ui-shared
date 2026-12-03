@@ -51,7 +51,14 @@ type FakeSource = UnifiedHistoryTabSource & {
 function makeSource(
   key: string,
   initial: UnifiedComment[],
-  opts: { label?: string; writable?: boolean; poll?: boolean; seed?: UnifiedComment[]; sendDraftOnLeave?: SendDraft } = {},
+  opts: {
+    label?: string;
+    writable?: boolean;
+    poll?: boolean;
+    seed?: UnifiedComment[];
+    sendDraftOnLeave?: SendDraft;
+    adminCanModify?: boolean;
+  } = {},
 ): FakeSource {
   let list = [...initial];
   let serial = 0;
@@ -77,6 +84,7 @@ function makeSource(
     poll: opts.poll,
     seed: opts.seed,
     sendDraftOnLeave: opts.sendDraftOnLeave,
+    adminCanModify: opts.adminCanModify,
     fetch,
     create,
     edit,
@@ -1419,5 +1427,220 @@ describe("UnifiedHistoryTab — 첫 글이 새 항목을 만드는 분야", () =
     expect(must(q("[data-history-readonly-notice]"), "잠금 안내").textContent).toBe(
       "이 앱에서는 히스토리를 쓸 수 없습니다.",
     );
+  });
+});
+
+describe("UnifiedHistoryTab — 관리자 고치기 범위(분야별 예전 규칙 그대로)", () => {
+  // 남이 쓴 기록 — 경정청구는 예전 패널이 관리자 권한을 넘기지 않아 본인만, 정부지원금은 관리자도 고쳤다.
+  const OTHER_TAX = { ...mk("o-tax", "남이 쓴 경정청구 기록", 6), name: "다른 사람" };
+  const OTHER_GOV = { ...mk("o-gov", "남이 쓴 정부지원금 기록", 7), name: "다른 사람" };
+  const OTHER_BOTH = { ...mk("o-both", "남이 두 곳에 쓴 기록", 8), name: "다른 사람" };
+  const FOREIGN_TAX = { ...mk("f-tax", "다른 앱에서 쓴 경정청구 기록", 9), source: "hive" };
+  const FOREIGN_GOV = { ...mk("f-gov", "다른 앱에서 쓴 정부지원금 기록", 10), source: "hive" };
+  const adminSet = () => {
+    const tax = makeSource("tax", [TAX_ONLY, OTHER_TAX, OTHER_BOTH, FOREIGN_TAX]);
+    const gov = makeSource("gov", [GOV_ONLY, OTHER_GOV, OTHER_BOTH, FOREIGN_GOV], { adminCanModify: true });
+    return { tax, gov, sources: [tax, gov] };
+  };
+  const buttonsOf = (text: string) => {
+    const item = itemOf(text);
+    return [item.querySelector(EDIT) !== null, item.querySelector(DELETE) !== null];
+  };
+
+  it("관리자라도 adminCanModify 가 없는 분야의 남의 기록·다른 앱 기록에는 단추가 없고, 허락한 분야에는 있다 — 내 기록은 늘 있다", async () => {
+    const set = adminSet();
+    await render(set.sources, { isAdmin: true, ownSource: "erp" });
+
+    expect(buttonsOf(OTHER_TAX.text)).toEqual([false, false]);
+    expect(buttonsOf(FOREIGN_TAX.text)).toEqual([false, false]);
+    expect(buttonsOf(OTHER_GOV.text)).toEqual([true, true]);
+    expect(buttonsOf(FOREIGN_GOV.text)).toEqual([true, true]);
+    expect(buttonsOf(TAX_ONLY.text)).toEqual([true, true]);
+    expect(buttonsOf(GOV_ONLY.text)).toEqual([true, true]);
+  });
+
+  it("관리자가 아니면 허락한 분야라도 남의 기록·다른 앱 기록에 단추가 없다", async () => {
+    const set = adminSet();
+    await render(set.sources, { isAdmin: false, ownSource: "erp" });
+
+    expect(buttonsOf(OTHER_GOV.text)).toEqual([false, false]);
+    expect(buttonsOf(FOREIGN_GOV.text)).toEqual([false, false]);
+    expect(buttonsOf(OTHER_TAX.text)).toEqual([false, false]);
+    expect(buttonsOf(TAX_ONLY.text)).toEqual([true, true]);
+  });
+
+  it("두 분야에 있는 남의 기록은 단추가 정한 분야의 규칙을 따른다 — 경정청구 단추에서는 없고 정부지원금 단추에서는 있다", async () => {
+    const set = adminSet();
+    await render(set.sources, { isAdmin: true, ownSource: "erp" });
+
+    // 「전체」에서는 허락한 분야가 하나라도 있으면 단추가 있고, 누르면 분야를 먼저 고르라고 한다.
+    expect(buttonsOf(OTHER_BOTH.text)).toEqual([true, true]);
+    await click(filterButton("tax"), "경정청구 단추");
+    expect(buttonsOf(OTHER_BOTH.text)).toEqual([false, false]);
+    await click(filterButton("gov"), "정부지원금 단추");
+    expect(buttonsOf(OTHER_BOTH.text)).toEqual([true, true]);
+  });
+});
+
+describe("UnifiedHistoryTab — 고치기·지우기 뒤 알림", () => {
+  it("고친 내용을 저장하면 「고친 내용을 저장했습니다.」, 지우면 「<분야> 히스토리에서 지웠습니다.」가 뜨고 2200ms 뒤 사라진다", async () => {
+    const set = makeSet();
+    await render(set.sources);
+
+    await click(itemOf(TAX_ONLY.text).querySelector(EDIT), "경정청구 기록의 수정 단추");
+    const editBox = must(
+      qAll("textarea").find((t) => (t as HTMLTextAreaElement).value === TAX_ONLY.text),
+      "수정 칸",
+    ) as HTMLTextAreaElement;
+    await typeInto(editBox, "고친 글");
+    await click(qAll("button").find((b) => b.textContent === "저장"), "저장 단추");
+    expect(must(toast(), "수정 알림").textContent).toBe("고친 내용을 저장했습니다.");
+    await settle(2200);
+    expect(toast()).toBeNull();
+
+    await click(itemOf(GOV_ONLY.text).querySelector(DELETE), "정부지원금 기록의 삭제 단추");
+    expect(must(toast(), "삭제 알림").textContent).toBe("정부지원금 히스토리에서 지웠습니다.");
+  });
+
+  it("고치기·지우기가 실패하면 알림이 뜨지 않는다", async () => {
+    const set = makeSet();
+    set.gov.remove.mockRejectedValueOnce(new Error("지우기 실패"));
+    await render(set.sources);
+
+    await click(itemOf(GOV_ONLY.text).querySelector(DELETE), "정부지원금 기록의 삭제 단추");
+    expect(alertDialog).toHaveBeenCalledTimes(1);
+    expect(toast()).toBeNull();
+  });
+});
+
+// ── 고른 분야 단추·기록할 곳을 부모가 기억하게 하는 선택 속성(NO.847) ──
+// 상세창이 위 탭을 오가며 이 부품을 새로 만들어도 부모가 마지막 선택을 되돌려 줄 수 있게 한다.
+describe("UnifiedHistoryTab — initialPicked·onViewChange(고른 선택 기억)", () => {
+  it("initialPicked 가 쓸 수 있는 분야 키면 처음부터 그 곳이 기록할 곳이다 — 눌린 단추는 initialFilter 대로다", async () => {
+    const set = makeSet();
+    await render(set.sources, { contextDomain: "gov", initialPicked: "cert" });
+
+    expect(composeSelect().value).toBe("cert");
+    expect(filterButtons().map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "false"]);
+    expect(composerTextarea().placeholder).toContain("인증 히스토리를 입력하세요");
+
+    // 처음 그릴 때만 읽는다 — 나중에 값이 바뀌어도 따라가지 않는다.
+    await rerender({ initialPicked: "tax" });
+    expect(composeSelect().value).toBe("cert");
+  });
+
+  it("initialPicked 로 시작해 글을 보내면 고른 곳 저장소로 간다", async () => {
+    const set = makeSet();
+    await render(set.sources, { contextDomain: "gov", initialPicked: "cert" });
+
+    await send("인증에 남김");
+
+    expect(set.cert.create).toHaveBeenCalledTimes(1);
+    expect([set.tax.create, set.gov.create].map((f) => f.mock.calls.length)).toEqual([0, 0]);
+  });
+
+  const badPicked: Array<[string, string | null | undefined]> = [
+    ["쓸 수 없는 분야", "cert"],
+    ["없는 분야 키", "nobody"],
+    ["null", null],
+    ["안 준 값", undefined],
+  ];
+  for (const [label, bad] of badPicked) {
+    it(`initialPicked 가 ${label}면 무시하고 기본 기록할 곳을 쓴다`, async () => {
+      const set = makeSet({ certWritable: false });
+      await render(set.sources, { contextDomain: "gov", initialPicked: bad });
+      expect(composeSelect().value).toBe("gov");
+
+      // 보내도 정부지원금으로 간다 — 연결부가 읽는 값도 무시된 값이다.
+      await send("정부지원금에 남김");
+      expect(set.gov.create).toHaveBeenCalledTimes(1);
+      expect([set.tax.create, set.cert.create].map((f) => f.mock.calls.length)).toEqual([0, 0]);
+    });
+  }
+
+  it("onViewChange 는 단추를 누를 때와 기록할 곳을 고를 때만 지금 단추와 고른 곳으로 불린다 — 그리기만 해서는 안 불린다", async () => {
+    const set = makeSet();
+    const onViewChange = vi.fn<NonNullable<UnifiedHistoryTabProps["onViewChange"]>>();
+    await render(set.sources, { onViewChange, contextDomain: "gov" });
+    await settle(1000);
+    expect(onViewChange).toHaveBeenCalledTimes(0);
+
+    await click(filterButton("tax"), "경정청구 단추");
+    expect(onViewChange).toHaveBeenLastCalledWith({ filter: "tax", picked: null });
+
+    await pickCompose("cert");
+    expect(onViewChange).toHaveBeenLastCalledWith({ filter: "tax", picked: "cert" });
+
+    // 단추를 다시 누르면 고른 곳이 풀린 채 알린다 — 같은 단추여도 부른다.
+    await click(filterButton("tax"), "경정청구 단추");
+    expect(onViewChange).toHaveBeenLastCalledWith({ filter: "tax", picked: null });
+
+    await click(filterButton("all"), "전체 단추");
+    expect(onViewChange).toHaveBeenLastCalledWith({ filter: "all", picked: null });
+    expect(onViewChange).toHaveBeenCalledTimes(4);
+  });
+
+  it("onViewChange 를 안 줘도 단추와 기록할 곳 고르기가 지금처럼 된다", async () => {
+    const set = makeSet();
+    await render(set.sources);
+
+    await click(filterButton("gov"), "정부지원금 단추");
+    await pickCompose("cert");
+    expect(filterButton("gov").getAttribute("aria-pressed")).toBe("true");
+    expect(composeSelect().value).toBe("cert");
+  });
+
+  it("단추를 누르면 열려 있던 고치기 칸이 저장 없이 닫힌다 — 같은 단추를 다시 눌러도 닫힌다", async () => {
+    const set = makeSet();
+    await render(set.sources);
+    const editBoxes = () => qAll("textarea").length - 1; // 작성칸 입력칸 하나를 뺀 수정 칸 수
+
+    await click(itemOf(TAX_ONLY.text).querySelector(EDIT), "경정청구 기록의 수정 단추");
+    expect(editBoxes()).toBe(1);
+    await click(filterButton("gov"), "정부지원금 단추");
+    expect(editBoxes()).toBe(0);
+
+    // 그 기록이 다시 보이는 「전체」로 돌아와도 칸은 닫혀 있다.
+    await click(filterButton("all"), "전체 단추");
+    expect(editBoxes()).toBe(0);
+    await click(itemOf(TAX_ONLY.text).querySelector(EDIT), "경정청구 기록의 수정 단추");
+    expect(editBoxes()).toBe(1);
+    // 이미 눌려 있는 「전체」를 다시 눌러도 닫힌다.
+    await click(filterButton("all"), "전체 단추");
+    expect(editBoxes()).toBe(0);
+
+    // 닫을 때 고치던 글은 버려지고, 저장소 edit 은 한 번도 안 불렸다.
+    await click(itemOf(TAX_ONLY.text).querySelector(EDIT), "경정청구 기록의 수정 단추");
+    const box = must(qAll("textarea").find((t) => (t as HTMLTextAreaElement).value === TAX_ONLY.text), "수정 칸") as HTMLTextAreaElement;
+    await typeInto(box, "고치다 만 글");
+    await click(filterButton("tax"), "경정청구 단추");
+    expect(editBoxes()).toBe(0);
+    expect(set.tax.edit).toHaveBeenCalledTimes(0);
+    await click(itemOf(TAX_ONLY.text).querySelector(EDIT), "경정청구 기록의 수정 단추");
+    expect((qAll("textarea") as HTMLTextAreaElement[]).map((t) => t.value)).toContain(TAX_ONLY.text);
+  });
+
+  it("기록할 곳을 고르는 것은 단추가 아니라서 열려 있던 고치기 칸을 닫지 않는다", async () => {
+    const set = makeSet();
+    await render(set.sources);
+
+    await click(itemOf(TAX_ONLY.text).querySelector(EDIT), "경정청구 기록의 수정 단추");
+    await pickCompose("cert");
+
+    expect(qAll("textarea").length - 1).toBe(1);
+  });
+});
+
+describe("UnifiedHistoryTab — 분야 점 색", () => {
+  it("네 번째 분야 점은 글씨 색이 진한 금색(bg-wedly-gold-ink)이다 — 앞 셋은 그대로다", async () => {
+    const set = makeSet();
+    const extra = makeSource("extra", [], { label: "기업인증" });
+    await render([...set.sources, extra]);
+
+    const dotOf = (key: string) => must(filterButton(key).querySelector('span[aria-hidden="true"]'), `${key} 점`);
+    expect(dotOf("tax").className).toBe("h-1.5 w-1.5 shrink-0 rounded-full bg-wedly-accent");
+    expect(dotOf("gov").className).toBe("h-1.5 w-1.5 shrink-0 rounded-full bg-wedly-green");
+    expect(dotOf("cert").className).toBe("h-1.5 w-1.5 shrink-0 rounded-full bg-wedly-purple");
+    expect(dotOf("extra").className).toBe("h-1.5 w-1.5 shrink-0 rounded-full bg-wedly-gold-ink");
   });
 });
