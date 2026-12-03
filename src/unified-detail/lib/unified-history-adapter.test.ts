@@ -654,3 +654,42 @@ describe("createUnifiedHistoryAdapter", () => {
     expect(ids((await next).comments)).toEqual(["s1", "e1", "n1"]);
   });
 });
+
+describe("createUnifiedHistoryAdapter — onModified(고친 뒤 알림)", () => {
+  it("고치기·지우기가 성공하면 (종류, 기록을 가진 분야)로 한 번씩 불리고, 실패하면 안 불린다", async () => {
+    const erp = fakeDomain("erp");
+    const hive = fakeDomain("hive");
+    const modified: [string, string][] = [];
+    const adapter = createUnifiedHistoryAdapter({
+      sources: [erp.source, hive.source],
+      getFilter: () => ALL_DOMAIN_FILTER,
+      getComposeDomain: () => null,
+      onModified: (kind, domain) => {
+        modified.push([kind, domain]);
+      },
+    });
+    await readFirst(adapter, [
+      [erp, [ERP_ONLY]],
+      [hive, [HIVE_ONLY]],
+    ]);
+
+    const editing = adapter.edit({ commentId: "h1", text: "고친 글" });
+    hive.edits[0].resolve([{ ...HIVE_ONLY, text: "고친 글" }]);
+    await editing;
+    expect(modified).toEqual([["edit", "hive"]]);
+
+    const removing = adapter.remove({ commentId: "e1" });
+    erp.removes[0].resolve([]);
+    await removing;
+    expect(modified).toEqual([
+      ["edit", "hive"],
+      ["remove", "erp"],
+    ]);
+
+    // 실패 — 알림을 부르지 않고 오류를 그대로 올린다.
+    const failing = adapter.edit({ commentId: "h1", text: "또 고친 글" });
+    hive.edits[1].reject(new Error("저장 실패"));
+    expect((await errorOf(failing)).message).toBe("저장 실패");
+    expect(modified).toHaveLength(2);
+  });
+});
