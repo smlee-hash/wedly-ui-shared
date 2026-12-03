@@ -107,6 +107,7 @@ export {
   sortRows,
   nextSortConfig,
   normalizeSort,
+  groupSortRepresentative,
   orderColumns,
   computeStickyOffsets,
   paginate,

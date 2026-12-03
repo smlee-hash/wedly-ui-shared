@@ -238,8 +238,29 @@ export interface GroupedArrangement {
   continuationKeys: Set<string>;
 }
 
+/** 회사(묶음) 정렬에 쓸 대표 줄을 만든다. 순수 — 첫 줄의 얕은 복사본을 돌려주고 원본 줄은 바꾸지 않는다.
+ *  첫 줄=최신 차수에 정렬 칸(예: 계약일)이 비어 있으면 sortRows 가 그 회사를 맨 뒤로 보내므로,
+ *  정렬 규칙의 각 칸마다 비어 있을 때만 다음 줄부터 처음 나오는 값으로 채워 비교한다.
+ *  빈 값 판정은 sortRows 와 같다(null·undefined·""). 끝까지 없으면 그대로 둔다. */
+export function groupSortRepresentative(group: RowData[], rules: SortRule[]): RowData {
+  const rep: RowData = { ...group[0] };
+  for (const { key } of rules) {
+    const v = rep[key];
+    if (v != null && v !== "") continue;
+    for (let i = 1; i < group.length; i++) {
+      const next = group[i][key];
+      if (next != null && next !== "") {
+        rep[key] = next;
+        break;
+      }
+    }
+  }
+  return rep;
+}
+
 /** 펼친 줄을 groupKey(회사)로 묶어 회사 단위 정렬·페이지·건수·연속줄키를 낸다. 순수.
- *  - 정렬은 각 회사의 대표(첫 줄)로 sortRows 를 돌려 회사를 재배열(차수 줄은 붙여 둔다).
+ *  - 정렬은 각 회사의 대표값(첫 줄, 정렬 칸이 비면 다음 줄 값 — groupSortRepresentative)으로
+ *    sortRows 를 돌려 회사를 재배열(차수 줄은 붙여 둔다).
  *  - 페이지·건수는 회사(그룹) 단위. continuationKeys = 각 회사의 2번째 이후 줄 _rowKey. */
 export function arrangeGroupedRows(
   rows: RowData[],
@@ -257,7 +278,7 @@ export function arrangeGroupedRows(
   let groups = order.map((k) => map.get(k)!);
   const rules = normalizeSort(sortConfig);
   if (rules.length) {
-    const reps = groups.map((g, i) => ({ ...(g[0] as Record<string, unknown>), __gidx: i }) as RowData);
+    const reps = groups.map((g, i) => ({ ...groupSortRepresentative(g, rules), __gidx: i }) as RowData);
     const sortedReps = sortRows(reps, rules);
     groups = sortedReps.map((r) => groups[(r as Record<string, unknown>).__gidx as number]);
   }
