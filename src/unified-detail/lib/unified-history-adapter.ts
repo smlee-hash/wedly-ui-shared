@@ -36,6 +36,11 @@ export type UnifiedHistorySource = {
   writable: boolean;
   /** true 면 fetch 때마다 다시 읽는다(경정청구). 아니면 처음 읽은 뒤로는 다시 안 읽는다. */
   poll?: boolean;
+  /**
+   * true 면 이 분야는 아직 저장할 항목이 없어 첫 글을 쓸 때 새 항목을 만든다(계약 줄 없는 업체의 정부지원금).
+   * 메모 하나로 몰래 항목이 생기지 않게, 사람이 직접 고를 때만 기록할 곳이 된다.
+   */
+  createsOnFirstWrite?: boolean;
 };
 
 export type UnifiedHistoryState = {
