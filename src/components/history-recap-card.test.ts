@@ -100,7 +100,8 @@ describe("★AI 보고문 통로가 끝까지 이어져 있다 — 중간에서 
   const mid = readFileSync(new URL("../unified-detail/HistoryPanel.tsx", import.meta.url), "utf8");
 
   it("중간 부품이 앱에서 통로를 받는다", () => {
-    expect(mid).toContain("buildKakaoReport?:");
+    const api = readFileSync(new URL("../unified-detail/lib/comment-history-adapter.ts", import.meta.url), "utf8");
+    expect(api).toContain("buildKakaoReport?:");
   });
 
   it("★받은 통로를 공용 패널로 실제로 넘긴다 — 여기가 끊겨 있었다(2026-08-29)", () => {

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 // 창을 열자마자 보여 주는 「씨앗」이 정리본을 함께 실어야 한다.
 // ★안 실으면 원본 → (통신 뒤) 정리 카드로 바뀌어 깜빡이고, 목록이 갱신되면 원본으로 되돌아간다
 //  (2026-08-29 사장님 지적). 이 시험은 그 회귀를 막는다.
-const src = readFileSync(new URL("./HistoryPanel.tsx", import.meta.url), "utf8");
+const src = readFileSync(new URL("./lib/comment-history-adapter.ts", import.meta.url), "utf8");
 const 씨앗함수 = src.slice(src.indexOf("function toUnified"), src.indexOf("export type HistoryPanelApi"));
 
 describe("★히스토리 씨앗 — 정리본을 빠뜨리면 창이 깜빡인다", () => {
