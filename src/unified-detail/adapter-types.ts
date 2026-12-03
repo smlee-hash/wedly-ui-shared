@@ -444,6 +444,9 @@ export interface UnifiedDetailAdapter {
     /** 넓은 3칸 화면(layout="wide", 신규 아님)의 위쪽 탭 줄에만 붙는 앱별 탭 — 탭을 눌렀을 때만 내용을 그린다.
      *  미지정이면 아무것도 안 바뀐다(하이브·일루아 불변). compact·신규 등록 화면에는 붙지 않는다. */
     extraTopTabs?: ExtraTopTab[];
+    /** 기본정보 탭 맨 아래(「기본정보 변경 내역」 바로 위)에 앱이 그리는 추가 부품 — 받는 값은 열린 행이다.
+     *  미제공이거나 신규 등록 화면이면 안 그린다(기존 동작 그대로). */
+    BasicInfoExtra?: React.ComponentType<{ row: Record<string, unknown> }>;
     /** 분야별 히스토리를 「히스토리」 탭 하나로 합친다(NO.847). 미지정이면 기존 분야별 히스토리 그대로(일루아 불변). */
     unifiedHistory?: UnifiedHistoryConfig;
   };
