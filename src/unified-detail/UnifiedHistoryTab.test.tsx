@@ -1287,3 +1287,137 @@ describe("UnifiedHistoryTab — 분야별 카톡 보고문", () => {
     expect(reportBox().value).toBe("경정청구 보고문 글");
   });
 });
+
+// ── 첫 글이 새 항목을 만드는 분야(NO.847 S10) ──
+// 계약 줄이 없는 업체의 정부지원금처럼 첫 메모가 새 항목을 만드는 분야는, 사람이 직접 고를 때만 기록할 곳이 된다.
+
+/** 같은 저장소 흉내에 「첫 글이 새 항목을 만든다」 표시만 얹는다 — 호출 기록은 그대로 이어진다. */
+const creatingOf = (source: FakeSource): FakeSource => ({ ...source, createsOnFirstWrite: true });
+const composeCreate = () => q("[data-history-compose-create]");
+const GOV_CREATE_NOTICE = "첫 메모를 남기면 정부지원금 항목이 자동으로 만들어집니다.";
+
+describe("UnifiedHistoryTab — 첫 글이 새 항목을 만드는 분야", () => {
+  it("쓸 수 있는 분야가 creating 정부지원금 하나뿐이고 「전체」면 기록할 곳 select 가 없고, 잠금 안내가 단추 안내이며 create 는 불리지 않는다", async () => {
+    const tax = makeSource("tax", [TAX_ONLY], { writable: false });
+    const gov = creatingOf(makeSource("gov", []));
+    await render([tax, gov], { contextDomain: "gov" });
+
+    expect(q("select")).toBeNull();
+    expect(q("textarea")).toBeNull();
+    expect(q("[data-history-compose]")).toBeNull();
+    expect(composeCreate()).toBeNull();
+    expect(must(q("[data-history-readonly-notice]"), "잠금 안내").textContent).toBe(
+      "정부지원금 단추를 누르면 히스토리를 남길 수 있습니다. 첫 메모를 남기면 그 항목이 자동으로 만들어집니다.",
+    );
+    expect(gov.create).toHaveBeenCalledTimes(0);
+    // 기록은 그대로 보인다.
+    expect(shownTexts()).toEqual([TAX_ONLY.text]);
+  });
+
+  it("그 분야 단추를 누르면 기록할 곳이 그 분야가 되고 만들기 안내가 보이며, 글을 보내면 그 분야 create 가 1번 불린다", async () => {
+    const tax = makeSource("tax", [TAX_ONLY], { writable: false });
+    const gov = creatingOf(makeSource("gov", []));
+    await render([tax, gov], { contextDomain: "gov" });
+
+    await click(filterButton("gov"), "정부지원금 단추");
+
+    expect(composeSelect().value).toBe("gov");
+    expect(q("[data-history-readonly-notice]")).toBeNull();
+    const notice = must(composeCreate(), "만들기 안내");
+    expect(notice.textContent).toBe(GOV_CREATE_NOTICE);
+    expect(notice.tagName).toBe("SPAN");
+    expect(notice.className).toBe("break-keep text-[11px] text-wedly-muted");
+    // 쓸 수 없는 분야 안내 칸과는 다른 칸이다 — 그 칸은 없다.
+    expect(notice.hasAttribute("data-history-compose-hint")).toBe(false);
+    expect(composeHint()).toBeNull();
+    expect(notice.parentElement?.hasAttribute("data-history-compose")).toBe(true);
+    expect(gov.create).toHaveBeenCalledTimes(0);
+
+    await send("첫 메모");
+
+    expect(gov.create).toHaveBeenCalledTimes(1);
+    expect(gov.create.mock.calls[0]?.[0]).toMatchObject({ text: "첫 메모" });
+    expect(tax.create).toHaveBeenCalledTimes(0);
+    expect(must(toast(), "알림").textContent).toBe("정부지원금 히스토리에 등록했습니다.");
+  });
+
+  it("경정청구(일반)와 정부지원금(creating)이 있고 「전체」·보던 분야가 정부지원금이면 기록할 곳은 경정청구이고 만들기 안내가 없으며, 보내면 경정청구 create 만 불린다", async () => {
+    const tax = makeSource("tax", [TAX_ONLY]);
+    const gov = creatingOf(makeSource("gov", []));
+    await render([tax, gov], { contextDomain: "gov" });
+
+    expect(composeSelect().value).toBe("tax");
+    // 정부지원금도 고를 수는 있다.
+    expect([...composeSelect().options].map((option) => option.value)).toEqual(["tax", "gov"]);
+    expect(composeCreate()).toBeNull();
+    expect(composerTextarea().placeholder).toBe("경정청구 히스토리를 입력하세요... (Enter로 등록)");
+
+    await send("부재중");
+
+    expect(tax.create).toHaveBeenCalledTimes(1);
+    expect(tax.create.mock.calls[0]?.[0]).toMatchObject({ text: "부재중" });
+    expect(gov.create).toHaveBeenCalledTimes(0);
+    expect(must(toast(), "알림").textContent).toBe("경정청구 히스토리에 등록했습니다.");
+  });
+
+  it("같은 자리에서 select 로 정부지원금을 고르면 만들기 안내가 보이고, 보내면 정부지원금 create 가 불린다", async () => {
+    const tax = makeSource("tax", [TAX_ONLY]);
+    const gov = creatingOf(makeSource("gov", []));
+    await render([tax, gov], { contextDomain: "gov" });
+
+    await pickCompose("gov");
+
+    expect(composeSelect().value).toBe("gov");
+    expect(must(composeCreate(), "만들기 안내").textContent).toBe(GOV_CREATE_NOTICE);
+
+    await send("정부지원금 첫 메모");
+
+    expect(gov.create).toHaveBeenCalledTimes(1);
+    expect(gov.create.mock.calls[0]?.[0]).toMatchObject({ text: "정부지원금 첫 메모" });
+    expect(tax.create).toHaveBeenCalledTimes(0);
+    expect(must(toast(), "알림").textContent).toBe("정부지원금 히스토리에 등록했습니다.");
+  });
+
+  it("createsOnFirstWrite 가 없는 분야들만 있으면 만들기 안내가 없고 기록할 곳·보내기가 지금 그대로다", async () => {
+    const set = makeSet();
+    await render(set.sources, { contextDomain: "gov" });
+
+    expect(composeSelect().value).toBe("gov");
+    expect(composeCreate()).toBeNull();
+
+    await send("보던 분야로 가는 글");
+    expect(set.gov.create).toHaveBeenCalledTimes(1);
+    expect(set.tax.create).toHaveBeenCalledTimes(0);
+    expect(set.cert.create).toHaveBeenCalledTimes(0);
+
+    await click(filterButton("tax"), "경정청구 단추");
+    expect(composeSelect().value).toBe("tax");
+    expect(composeCreate()).toBeNull();
+
+    await pickCompose("cert");
+    expect(composeSelect().value).toBe("cert");
+    expect(composeCreate()).toBeNull();
+  });
+
+  it("creating 분야가 여럿이면 잠금 안내에 쓸 수 있는 것만 sources 순서로 「·」로 잇는다", async () => {
+    const tax = creatingOf(makeSource("tax", [TAX_ONLY], { writable: false }));
+    const gov = creatingOf(makeSource("gov", []));
+    const cert = creatingOf(makeSource("cert", []));
+    await render([tax, gov, cert]);
+
+    expect(q("textarea")).toBeNull();
+    expect(must(q("[data-history-readonly-notice]"), "잠금 안내").textContent).toBe(
+      "정부지원금·인증 단추를 누르면 히스토리를 남길 수 있습니다. 첫 메모를 남기면 그 항목이 자동으로 만들어집니다.",
+    );
+  });
+
+  it("쓸 수 없는 분야에만 createsOnFirstWrite 가 있으면 잠금 안내는 지금 문구 그대로다", async () => {
+    const tax = makeSource("tax", [TAX_ONLY], { writable: false });
+    const gov = creatingOf(makeSource("gov", [GOV_ONLY], { writable: false }));
+    await render([tax, gov]);
+
+    expect(must(q("[data-history-readonly-notice]"), "잠금 안내").textContent).toBe(
+      "이 앱에서는 히스토리를 쓸 수 없습니다.",
+    );
+  });
+});

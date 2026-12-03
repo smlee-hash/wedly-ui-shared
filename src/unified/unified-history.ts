@@ -98,17 +98,29 @@ export function resolveOwnerDomain(
   return { kind: "ambiguous", domains: owners };
 }
 
-/** 새 기록을 쓸 분야의 기본값 — 고른 값, 분야 단추, 지금 보던 분야, 첫 분야 순. */
+/**
+ * 새 기록을 쓸 분야의 기본값. 아래 순서로 고르고, 모두 writable 안에서만 본다.
+ * 1) 고른 값  2) 분야 단추(「전체」가 아닐 때) — 이 둘은 사람이 직접 고른 것이라 creating 분야여도 된다.
+ * 3) 지금 보던 분야  4) 쓸 수 있는 첫 분야 — 이 둘에서는 creating 분야를 뺀다.
+ * 5) 없으면 null.
+ * creating 은 첫 글을 쓰면 새 항목을 만드는 분야다. 기본값으로 고르면 메모 하나로 몰래 항목이 생긴다.
+ */
 export function defaultComposeDomain(opts: {
   picked?: string | null;
   filter: string;
   contextDomain?: string | null;
   writable: string[];
+  creating?: string[];
 }): string | null {
-  const { picked, filter, contextDomain, writable } = opts;
-  const preferred = [picked, filter === ALL_DOMAIN_FILTER ? null : filter, contextDomain];
-  const found = preferred.find((domain): domain is string => typeof domain === "string" && writable.includes(domain));
-  return found ?? writable[0] ?? null;
+  const { picked, filter, contextDomain, writable, creating = [] } = opts;
+  const usable = (domain: string | null | undefined): domain is string =>
+    typeof domain === "string" && writable.includes(domain);
+  const chosen = [picked, filter === ALL_DOMAIN_FILTER ? null : filter].find(usable);
+  if (chosen !== undefined) return chosen;
+  const fallback = [contextDomain, ...writable].find(
+    (domain): domain is string => usable(domain) && !creating.includes(domain),
+  );
+  return fallback ?? null;
 }
 
 export const AMBIGUOUS_MODIFY_TITLE = "두 곳에 함께 있는 기록입니다";
