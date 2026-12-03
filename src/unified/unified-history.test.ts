@@ -217,6 +217,50 @@ describe("defaultComposeDomain — 새 기록을 쓸 곳 기본값", () => {
   });
 });
 
+describe("defaultComposeDomain — 첫 글이 새 항목을 만드는 분야(creating)", () => {
+  it("creating 을 주지 않으면 지금 결과와 같다 — 보던 분야, 그다음 첫 분야", () => {
+    expect(defaultComposeDomain({ filter: ALL_DOMAIN_FILTER, contextDomain: "gov", writable: ["tax", "gov"] })).toBe("gov");
+    expect(defaultComposeDomain({ filter: ALL_DOMAIN_FILTER, contextDomain: null, writable: ["gov", "tax"] })).toBe("gov");
+    // 빈 목록을 줘도 같다.
+    expect(
+      defaultComposeDomain({ filter: ALL_DOMAIN_FILTER, contextDomain: "gov", writable: ["tax", "gov"], creating: [] }),
+    ).toBe("gov");
+    expect(
+      defaultComposeDomain({ filter: ALL_DOMAIN_FILTER, contextDomain: null, writable: ["gov", "tax"], creating: [] }),
+    ).toBe("gov");
+  });
+
+  it("보던 분야가 creating 이면 건너뛰고, creating 이 아닌 쓸 수 있는 첫 분야를 쓴다", () => {
+    expect(
+      defaultComposeDomain({ filter: ALL_DOMAIN_FILTER, contextDomain: "gov", writable: ["gov", "tax"], creating: ["gov"] }),
+    ).toBe("tax");
+  });
+
+  it("쓸 수 있는 분야가 모두 creating 이고 「전체」면 null 이다", () => {
+    expect(
+      defaultComposeDomain({ filter: ALL_DOMAIN_FILTER, contextDomain: "gov", writable: ["gov"], creating: ["gov"] }),
+    ).toBeNull();
+  });
+
+  it("분야 단추가 creating 분야면 그 분야다", () => {
+    expect(
+      defaultComposeDomain({ filter: "gov", contextDomain: "tax", writable: ["tax", "gov"], creating: ["gov"] }),
+    ).toBe("gov");
+  });
+
+  it("사람이 고른 값이 creating 분야면 그 분야다", () => {
+    expect(
+      defaultComposeDomain({
+        picked: "gov",
+        filter: ALL_DOMAIN_FILTER,
+        contextDomain: "tax",
+        writable: ["tax", "gov"],
+        creating: ["gov"],
+      }),
+    ).toBe("gov");
+  });
+});
+
 describe("안내 문구", () => {
   it("두 곳에 있는 기록을 고치려 할 때의 제목과 글", () => {
     expect(AMBIGUOUS_MODIFY_TITLE).toBe("두 곳에 함께 있는 기록입니다");

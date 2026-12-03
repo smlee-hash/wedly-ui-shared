@@ -95,6 +95,10 @@ const KAKAO_UNAVAILABLE_MESSAGE = "이 기록은 카톡 보고문을 만들 수 
 const labelFor = (sources: UnifiedHistoryTabSource[], key: string) =>
   sources.find((source) => source.key === key)?.label ?? key;
 
+/** 첫 글이 새 항목을 만드는 쓸 수 있는 분야 키, sources 순서. 연결부와 화면이 같이 써야 보이는 곳과 저장되는 곳이 같다. */
+const creatingKeysOf = (sources: UnifiedHistoryTabSource[]) =>
+  sources.filter((source) => source.writable && source.createsOnFirstWrite === true).map((source) => source.key);
+
 /** 「~로/으로」 — 받침 없음·ㄹ 받침·한글이 아닌 끝글자는 「로」, 그 밖의 받침은 「으로」. */
 function roSuffix(word: string): string {
   const code = word.charCodeAt(word.length - 1);
@@ -153,6 +157,7 @@ export function UnifiedHistoryTab({
 
   const adapter = useMemo(() => {
     const writableKeys = sources.filter((source) => source.writable).map((source) => source.key);
+    const creatingKeys = creatingKeysOf(sources);
     // 눌려 있던 분야가 sources 에서 없어졌으면 「전체」로 본다.
     const currentFilter = () => {
       const value = filterRef.current;
@@ -167,6 +172,7 @@ export function UnifiedHistoryTab({
           filter: currentFilter(),
           contextDomain: contextRef.current,
           writable: writableKeys,
+          creating: creatingKeys,
         }),
       labelOf: (key) => labelFor(sources, key),
       onChange: (state) => setPack({ owner: sources, state }),
@@ -180,6 +186,7 @@ export function UnifiedHistoryTab({
     () => sources.filter((source) => source.writable).map((source) => source.key),
     [sources],
   );
+  const creating = useMemo(() => creatingKeysOf(sources), [sources]);
 
   // 보여 줄 합친 목록 — 한 분야라도 읽었으면 연결부의 것, 아직이면 부모가 준 씨앗(없으면 null).
   // 모든 분야 읽기가 실패해 읽은 분야가 없을 때는 씨앗을 그대로 둔다.
@@ -273,7 +280,9 @@ export function UnifiedHistoryTab({
   };
 
   // ── 기록할 곳 ──
-  const compose = defaultComposeDomain({ picked, filter: activeFilter, contextDomain, writable });
+  // 연결부와 같은 creating 을 넘긴다 — 보이는 기록할 곳과 실제로 저장되는 곳이 늘 같아야 한다.
+  const compose = defaultComposeDomain({ picked, filter: activeFilter, contextDomain, writable, creating });
+  const composeCreates = compose !== null && creating.includes(compose);
   let hint: ReactNode = null;
   if (compose !== null && activeFilter !== ALL_DOMAIN_FILTER && !writable.includes(activeFilter)) {
     hint = foreignWriteHint
@@ -327,12 +336,25 @@ export function UnifiedHistoryTab({
             {hint}
           </span>
         )}
+        {/* 직접 고른 곳이 첫 글로 새 항목을 만드는 분야면 미리 알린다. */}
+        {composeCreates && (
+          <span className="break-keep text-[11px] text-wedly-muted" data-history-compose-create="">
+            {`첫 메모를 남기면 ${labelOf(compose)} 항목이 자동으로 만들어집니다.`}
+          </span>
+        )}
       </div>
     );
   const composerPlaceholder =
     compose === null
       ? undefined
       : `${labelOf(compose)} 히스토리를 입력하세요... (Enter로 등록)${enableImagePaste ? " · 이미지 Ctrl+V로 붙여넣기" : ""}`;
+  // 기본으로 고를 곳이 없어도 만드는 분야가 있으면, 그 단추로 직접 고르면 쓸 수 있다고 알린다.
+  const readOnlyNotice =
+    compose !== null
+      ? undefined
+      : creating.length > 0
+        ? `${creating.map((key) => labelOf(key)).join("·")} 단추를 누르면 히스토리를 남길 수 있습니다. 첫 메모를 남기면 그 항목이 자동으로 만들어집니다.`
+        : UNIFIED_NO_WRITABLE_MESSAGE;
   const emptyText =
     activeFilter === ALL_DOMAIN_FILTER ? "히스토리가 아직 없습니다." : `${labelOf(activeFilter)} 히스토리가 아직 없습니다.`;
   const sendOnLeave =
@@ -480,7 +502,7 @@ export function UnifiedHistoryTab({
           composerPlaceholder={composerPlaceholder}
           emptyText={emptyText}
           readOnly={compose === null}
-          readOnlyNotice={compose === null ? UNIFIED_NO_WRITABLE_MESSAGE : undefined}
+          readOnlyNotice={readOnlyNotice}
           sendOnLeave={sendOnLeave}
           buildKakaoReport={kakao?.build}
           canBuildKakao={kakao?.can}
