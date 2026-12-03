@@ -5,7 +5,7 @@
 
 "use client";
 
-import { useState, useRef, useEffect, useCallback, useMemo, type ReactNode } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, type ReactNode } from "react";
 import { cn } from "../lib/cn";
 import { useAutoResizeTextarea } from "../hooks/useAutoResizeTextarea";
 import { timeAgo as defaultTimeAgo } from "../lib/utils";
@@ -29,6 +29,11 @@ import { findScrollContainer, isListNearScrollerBottom, outerScrollDelta } from 
 
 /** 대표님용 글을 기다리는 최대 시간 — 서버 쪽 AI 제한(45초)보다 조금 길게. */
 const KAKAO_AI_TIMEOUT_MS = 60_000;
+
+/** 기록 한 줄의 단추 묶음: 평소엔 숨기고 그 기록에 마우스를 올리거나 초점이 오면 보인다(공유 단추·합치지 않은 화면의 수정·삭제·공유). */
+const ACTION_REVEAL_GROUP = "inline-flex items-center gap-1 opacity-0 group-hover/comment:opacity-100 focus-within:opacity-100 transition";
+/** 합친 히스토리의 수정·삭제 묶음: 시안대로 평소 흐리게(0.35) 늘 보이고, 올리거나 초점이 오면 선명하게 보인다. */
+const DIM_ACTION_GROUP = "inline-flex items-center gap-1 opacity-[0.35] group-hover/comment:opacity-100 focus-within:opacity-100 transition";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -156,6 +161,7 @@ export function HistoryPanel({
   emptyText,
   composerPlaceholder,
   readOnlyNotice,
+  editResetKey,
 }: {
   /** 공유 링크 URL 생성에 사용 (선택). shareEnabled=true 일 때만 필요. */
   pageId?: string;
@@ -228,6 +234,8 @@ export function HistoryPanel({
   composerPlaceholder?: string;
   /** 합친 히스토리용: 보기 전용일 때 작성칸 자리에 보일 안내. 불러오기 실패로 잠긴 때는 안 보인다. */
   readOnlyNotice?: ReactNode;
+  /** 합친 히스토리용: 이 값이 바뀌면 열린 고치기 칸을 저장하지 않고 닫는다. 없으면 지금 그대로. */
+  editResetKey?: string | number;
 }) {
   // helper — relative time (R6)
   const tf = timeFormatter ?? defaultTimeAgo;
@@ -261,6 +269,23 @@ export function HistoryPanel({
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
   const [editSaving, setEditSaving] = useState(false);
+  // 합친 히스토리용: editResetKey 가 바뀌면 열린 고치기 칸을 저장하지 않고 닫는다. 렌더 중에 맞춘다(파생 상태).
+  const [seenEditResetKey, setSeenEditResetKey] = useState(editResetKey);
+  if (seenEditResetKey !== editResetKey) {
+    setSeenEditResetKey(editResetKey);
+    setEditingCommentId(null);
+    setEditDraft("");
+  }
+  // 기다리는 일(beforeModify·저장)이 끝났을 때 그사이 단추가 눌렸는지·지금 어느 칸이 열렸는지 보려고 ref 에도 둔다.
+  // ref 는 효과 안에서만 맞춘다.
+  const editResetKeyRef = useRef(editResetKey);
+  const editingCommentIdRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    editResetKeyRef.current = editResetKey;
+  }, [editResetKey]);
+  useLayoutEffect(() => {
+    editingCommentIdRef.current = editingCommentId;
+  }, [editingCommentId]);
   // R4: seed from seedComments when provided (else empty until adapter.fetch)
   const [comments, setComments] = useState<UnifiedComment[]>(seedComments ?? []);
   const [latestMemo, setLatestMemo] = useState<string>("");
@@ -339,8 +364,11 @@ export function HistoryPanel({
     }
   };
   const startEdit = async (c: UnifiedComment) => {
+    const resetKeyAtStart = editResetKeyRef.current;
     // beforeModify 가 없으면 기다리지 않는다 — 지금처럼 클릭 즉시 수정 칸이 열리게.
     if (beforeModify && !(await passBeforeModify(c, "edit"))) return;
+    // 기다리는 사이 단추가 눌렸으면(editResetKey 가 바뀌었으면) 칸을 열지 않는다.
+    if (editResetKeyRef.current !== resetKeyAtStart) return;
     setEditingCommentId(c.id);
     setEditDraft(c.text);
   };
@@ -350,14 +378,17 @@ export function HistoryPanel({
   };
   const saveEdit = async () => {
     if (!editingCommentId) return;
+    const savedId = editingCommentId;
+    const resetKeyAtStart = editResetKeyRef.current;
     const text = editDraft.trim();
     if (!text) { doAlert("내용을 입력해주세요"); return; }
     setEditSaving(true);
     try {
       // R4: use adapter.edit
-      const updated = await adapter.edit({ commentId: editingCommentId, text });
+      const updated = await adapter.edit({ commentId: savedId, text });
       setComments(updated);
-      cancelEdit();
+      // 저장하는 사이 단추가 눌려 이 칸이 닫히고 다른 칸이 열렸으면 그 칸은 닫지 않는다.
+      if (editingCommentIdRef.current === savedId && editResetKeyRef.current === resetKeyAtStart) cancelEdit();
     } catch (err) {
       // 수정 모드를 닫지 않는다 — 고치던 글이 사라지지 않게.
       doAlert(saveFailureMessage(err, "히스토리 수정"), { title: "저장 실패" });
@@ -1096,6 +1127,65 @@ export function HistoryPanel({
                 <span key={pi}>{part.value}{pi < bodyParts.length - 1 ? "\n" : ""}</span>
               )
             );
+            // 합친 히스토리(itemBadges 가 있을 때)만 수정·삭제를 시안대로 흐리게 늘 보이게 한다.
+            const integrated = itemBadges !== undefined;
+            // 수정·삭제 단추 조각 — 합친 히스토리에서는 흐린 묶음, 그 밖에서는 공유와 같은 묶음에 들어간다.
+            const editDeleteButtons = !locked && canEditOrDelete(c) && (canModifyItem ? canModifyItem(c) : true) && editingCommentId !== c.id ? (
+              <>
+                <button
+                  onClick={() => startEdit(c)}
+                  title="히스토리 수정"
+                  aria-label="히스토리 수정"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] text-wedly-t2 hover:text-wedly-accent-ink hover:bg-wedly-bg-blue transition"
+                >
+                  <svg width="11" height="11" viewBox="0 0 16 16" fill="none">
+                    <path d="M11.5 1.5l3 3-9 9H2.5v-3l9-9z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+                  </svg>
+                  <span>수정</span>
+                </button>
+                <button
+                  onClick={() => handleDeleteComment(c)}
+                  title="히스토리 삭제"
+                  aria-label="히스토리 삭제"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] text-wedly-t2 hover:text-wedly-red-ink hover:bg-wedly-bg-red transition"
+                >
+                  <svg width="11" height="11" viewBox="0 0 16 16" fill="none">
+                    <path d="M3 4h10M6 4V3a1 1 0 011-1h2a1 1 0 011 1v1M5 4l1 9a1 1 0 001 1h2a1 1 0 001-1l1-9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  <span>삭제</span>
+                </button>
+              </>
+            ) : null;
+            // R3: shareEnabled gates share button
+            const shareButton = shareEnabled ? (
+              <button
+                onClick={() => handleShare(c.id)}
+                title="히스토리 링크 복사"
+                aria-label="히스토리 링크 복사"
+                className={cn(
+                  "inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] transition",
+                  isCopied
+                    ? "bg-wedly-bg-green text-wedly-green-ink opacity-100"
+                    : "text-wedly-t2 hover:text-wedly-accent-ink hover:bg-wedly-bg-blue"
+                )}
+              >
+                {isCopied ? (
+                  <>
+                    <svg width="11" height="11" viewBox="0 0 16 16" fill="none">
+                      <path d="M3 8.5l3 3 7-7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                    <span>복사됨</span>
+                  </>
+                ) : (
+                  <>
+                    <svg width="11" height="11" viewBox="0 0 16 16" fill="none">
+                      <path d="M6.5 9.5l3-3M5.5 7.5L4 9a2.12 2.12 0 003 3l1.5-1.5M10.5 8.5L12 7a2.12 2.12 0 00-3-3L7.5 5.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                    <span>공유</span>
+                  </>
+                )}
+              </button>
+            ) : null;
             return (
               <div
                 key={c.id}
@@ -1131,63 +1221,22 @@ export function HistoryPanel({
                     {tf(c.createdAt)}
                   </span>
                   <div className="ml-auto inline-flex items-center gap-1.5">
-                    <div className="inline-flex items-center gap-1 opacity-0 group-hover/comment:opacity-100 focus-within:opacity-100 transition">
-                    {!locked && canEditOrDelete(c) && (canModifyItem ? canModifyItem(c) : true) && editingCommentId !== c.id && (
-                      <>
-                        <button
-                          onClick={() => startEdit(c)}
-                          title="히스토리 수정"
-                          aria-label="히스토리 수정"
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] text-wedly-t2 hover:text-wedly-accent-ink hover:bg-wedly-bg-blue transition"
-                        >
-                          <svg width="11" height="11" viewBox="0 0 16 16" fill="none">
-                            <path d="M11.5 1.5l3 3-9 9H2.5v-3l9-9z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
-                          </svg>
-                          <span>수정</span>
-                        </button>
-                        <button
-                          onClick={() => handleDeleteComment(c)}
-                          title="히스토리 삭제"
-                          aria-label="히스토리 삭제"
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] text-wedly-t2 hover:text-wedly-red-ink hover:bg-wedly-bg-red transition"
-                        >
-                          <svg width="11" height="11" viewBox="0 0 16 16" fill="none">
-                            <path d="M3 4h10M6 4V3a1 1 0 011-1h2a1 1 0 011 1v1M5 4l1 9a1 1 0 001 1h2a1 1 0 001-1l1-9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-                          </svg>
-                          <span>삭제</span>
-                        </button>
-                      </>
-                    )}
-                    {/* R3: shareEnabled gates share button */}
-                    {shareEnabled && (
-                      <button
-                        onClick={() => handleShare(c.id)}
-                        title="히스토리 링크 복사"
-                        aria-label="히스토리 링크 복사"
-                        className={cn(
-                          "inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] transition",
-                          isCopied
-                            ? "bg-wedly-bg-green text-wedly-green-ink opacity-100"
-                            : "text-wedly-t2 hover:text-wedly-accent-ink hover:bg-wedly-bg-blue"
-                        )}
-                      >
-                        {isCopied ? (
-                          <>
-                            <svg width="11" height="11" viewBox="0 0 16 16" fill="none">
-                              <path d="M3 8.5l3 3 7-7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                            </svg>
-                            <span>복사됨</span>
-                          </>
-                        ) : (
-                          <>
-                            <svg width="11" height="11" viewBox="0 0 16 16" fill="none">
-                              <path d="M6.5 9.5l3-3M5.5 7.5L4 9a2.12 2.12 0 003 3l1.5-1.5M10.5 8.5L12 7a2.12 2.12 0 00-3-3L7.5 5.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-                            </svg>
-                            <span>공유</span>
-                          </>
-                        )}
-                      </button>
-                    )}
+                    <div className={integrated ? "inline-flex items-center gap-1" : ACTION_REVEAL_GROUP}>
+                      {integrated ? (
+                        <>
+                          {editDeleteButtons !== null && (
+                            <div className={DIM_ACTION_GROUP}>{editDeleteButtons}</div>
+                          )}
+                          {shareButton !== null && (
+                            <div className={ACTION_REVEAL_GROUP}>{shareButton}</div>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          {editDeleteButtons}
+                          {shareButton}
+                        </>
+                      )}
                     </div>
                     <button
                       type="button"

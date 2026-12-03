@@ -48,6 +48,10 @@ export type UnifiedHistoryTabProps = {
   sources: UnifiedHistoryTabSource[];
   /** 처음 눌려 있을 단추. 처음 그릴 때만 읽는다. */
   initialFilter?: string;
+  /** 처음 직접 골라 둘 기록할 곳. 처음 그릴 때만 읽고, 쓸 수 있는 분야 키가 아니면 없는 셈 친다. */
+  initialPicked?: string | null;
+  /** 단추를 누르거나 기록할 곳을 고를 때마다, 그때 눌린 단추와 고른 곳(단추를 누르면 고른 곳은 null)을 알린다. */
+  onViewChange?: (view: { filter: string; picked: string | null }) => void;
   /** 「전체」일 때 기록할 곳 기본값(마지막으로 본 분야) */
   contextDomain?: string | null;
   currentUserName: string;
@@ -76,7 +80,7 @@ const DOT_CLASSES = [
   "bg-wedly-accent",
   "bg-wedly-green",
   "bg-wedly-purple",
-  "bg-wedly-gold",
+  "bg-wedly-gold-ink",
   "bg-wedly-navy",
   "bg-wedly-teal",
   "bg-wedly-orange",
@@ -115,6 +119,8 @@ function Dot({ colorClass }: { colorClass: string }) {
 export function UnifiedHistoryTab({
   sources,
   initialFilter,
+  initialPicked,
+  onViewChange,
   contextDomain = null,
   currentUserName,
   ownSource,
@@ -143,10 +149,18 @@ export function UnifiedHistoryTab({
       ? initialFilter
       : ALL_DOMAIN_FILTER,
   );
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(() =>
+    initialPicked !== undefined &&
+    initialPicked !== null &&
+    sources.some((source) => source.key === initialPicked && source.writable)
+      ? initialPicked
+      : null,
+  );
+  // 단추를 누를 때마다 1 늘어난다 — 공용 패널이 열려 있던 고치기 칸을 닫는 신호(같은 단추를 다시 눌러도 닫는다).
+  const [buttonPressCount, setButtonPressCount] = useState(0);
   // 연결부는 부를 때마다 지금 값을 읽어야 해서 ref 에도 둔다. ref 는 처리기·효과 안에서만 바꾼다.
   const filterRef = useRef(filter);
-  const pickedRef = useRef<string | null>(null);
+  const pickedRef = useRef<string | null>(picked);
   const contextRef = useRef<string | null>(contextDomain);
   useLayoutEffect(() => {
     contextRef.current = contextDomain;
@@ -240,10 +254,13 @@ export function UnifiedHistoryTab({
     pickedRef.current = null;
     setFilter(value);
     setPicked(null);
+    setButtonPressCount((count) => count + 1);
+    onViewChange?.({ filter: value, picked: null });
   };
   const choosePicked = (value: string) => {
     pickedRef.current = value;
     setPicked(value);
+    onViewChange?.({ filter: activeFilter, picked: value });
   };
 
   // ── 분야 딱지 ──
@@ -509,6 +526,7 @@ export function UnifiedHistoryTab({
           beforeModify={beforeModify}
           deleteConfirm={deleteConfirm}
           composerTop={composerTop}
+          editResetKey={buttonPressCount}
           composerPlaceholder={composerPlaceholder}
           emptyText={emptyText}
           readOnly={compose === null}

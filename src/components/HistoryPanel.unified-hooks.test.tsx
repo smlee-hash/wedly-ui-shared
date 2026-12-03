@@ -32,7 +32,7 @@ function makeServer(initial: UnifiedComment[]) {
   const edit = vi.fn(async () => [...initial]);
   const remove = vi.fn(async ({ commentId }: { commentId: string }) => initial.filter((c) => c.id !== commentId));
   const adapter: HistoryAdapter = { fetch, create, edit, remove };
-  return { adapter, fetch, remove };
+  return { adapter, fetch, edit, remove };
 }
 
 let container: HTMLDivElement;
@@ -485,5 +485,228 @@ describe("HistoryPanel — 카톡 보고문 기록별 판정(canBuildKakao)", ()
     expect(buildKakaoReport).toHaveBeenCalledWith(MINE);
     expect(reportBox().value).toContain(MINE.text);
     expect(container.textContent).toContain(AI_FAILED_NOTICE);
+  });
+});
+
+// ── 합친 히스토리용 editResetKey — 분야 단추를 누르면 열린 고치기 칸을 저장하지 않고 닫는다(NO.847) ──
+
+/** 내 기록 둘째 — 고치기 칸이 둘 필요한 시험용. */
+const MINE2: UnifiedComment = { id: "m2", name: "나", text: "내가 쓴 둘째 기록", createdAt: iso(4), source: "hive" };
+const editBoxCount = () => qAll("textarea").length - 1; // 작성칸 입력칸 하나를 뺀 수정 칸 수
+
+describe("HistoryPanel — editResetKey(열린 고치기 칸 닫기)", () => {
+  it("editResetKey 가 바뀌면 열린 고치기 칸이 저장 없이 닫히고, 같은 값으로 다시 그리면 그대로 남는다", async () => {
+    const s = makeServer([MINE, MINE2]);
+    await render(s.adapter, { editResetKey: 0 });
+    await click(itemOf(MINE.text).querySelector(EDIT), "수정 단추");
+    expect(editBoxCount()).toBe(1);
+
+    // 같은 값으로 다시 그려도 칸은 남는다.
+    await render(s.adapter, { editResetKey: 0 });
+    expect(editBoxCount()).toBe(1);
+
+    await render(s.adapter, { editResetKey: 1 });
+    expect(editBoxCount()).toBe(0);
+    expect(s.edit).toHaveBeenCalledTimes(0);
+
+    // 다시 열면 고치던 글이 아니라 원래 글로 열린다 — 닫을 때 고치던 글도 비운다.
+    await click(itemOf(MINE.text).querySelector(EDIT), "수정 단추");
+    expect((qAll("textarea") as HTMLTextAreaElement[]).map((t) => t.value)).toContain(MINE.text);
+  });
+
+  it("editResetKey 가 문자열이어도 바뀌면 닫힌다", async () => {
+    const s = makeServer([MINE]);
+    await render(s.adapter, { editResetKey: "a" });
+    await click(itemOf(MINE.text).querySelector(EDIT), "수정 단추");
+    expect(editBoxCount()).toBe(1);
+
+    await render(s.adapter, { editResetKey: "b" });
+    expect(editBoxCount()).toBe(0);
+  });
+
+  it("editResetKey 를 안 주면 다른 속성이 바뀌어도 열린 고치기 칸이 지금처럼 남는다", async () => {
+    const s = makeServer([MINE]);
+    await render(s.adapter);
+    await click(itemOf(MINE.text).querySelector(EDIT), "수정 단추");
+    expect(editBoxCount()).toBe(1);
+
+    await render(s.adapter, { emptyText: "다른 빈 글" });
+    await render(s.adapter, { emptyText: "또 다른 빈 글", composerPlaceholder: "바뀐 안내" });
+    expect(editBoxCount()).toBe(1);
+  });
+
+  it("beforeModify 를 기다리는 사이 editResetKey 가 바뀌면 고치기 칸을 열지 않는다", async () => {
+    const s = makeServer([MINE]);
+    let release: (ok: boolean) => void = () => {};
+    const beforeModify = vi.fn<BeforeModify>(
+      () =>
+        new Promise<boolean>((resolve) => {
+          release = resolve;
+        }),
+    );
+    await render(s.adapter, { editResetKey: 0, beforeModify });
+
+    await click(itemOf(MINE.text).querySelector(EDIT), "수정 단추");
+    expect(beforeModify).toHaveBeenCalledTimes(1);
+    expect(editBoxCount()).toBe(0);
+
+    await render(s.adapter, { editResetKey: 1, beforeModify });
+    await act(async () => {
+      release(true);
+    });
+    await settle(0);
+
+    expect(editBoxCount()).toBe(0);
+  });
+
+  it("beforeModify 를 기다리는 동안 editResetKey 가 그대로면 허락 뒤 고치기 칸이 열린다", async () => {
+    const s = makeServer([MINE]);
+    let release: (ok: boolean) => void = () => {};
+    const beforeModify = vi.fn<BeforeModify>(
+      () =>
+        new Promise<boolean>((resolve) => {
+          release = resolve;
+        }),
+    );
+    await render(s.adapter, { editResetKey: 0, beforeModify });
+
+    await click(itemOf(MINE.text).querySelector(EDIT), "수정 단추");
+    await act(async () => {
+      release(true);
+    });
+    await settle(0);
+
+    expect(editBoxCount()).toBe(1);
+  });
+
+  it("저장하는 사이 editResetKey 가 바뀌어 다른 기록의 칸이 열렸으면, 저장이 끝나도 그 칸은 닫지 않는다", async () => {
+    let finish: () => void = () => {};
+    const saved = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const edit = vi.fn(async ({ commentId, text }: { commentId: string; text: string }) => {
+      await saved;
+      return [MINE, MINE2].map((c) => (c.id === commentId ? { ...c, text } : c));
+    });
+    const adapter: HistoryAdapter = {
+      fetch: vi.fn(async () => ({ comments: [MINE, MINE2] })),
+      create: vi.fn(async () => [MINE, MINE2]),
+      edit,
+      remove: vi.fn(async () => [MINE, MINE2]),
+    };
+    await render(adapter, { editResetKey: 0 });
+
+    // 첫째 기록을 고쳐 저장을 누른다 — 저장은 아직 끝나지 않았다.
+    await click(itemOf(MINE.text).querySelector(EDIT), "첫째 수정 단추");
+    await click(qAll("button").find((b) => b.textContent === "저장"), "저장 단추");
+    expect(edit).toHaveBeenCalledTimes(1);
+
+    // 그사이 단추가 눌려 첫째 칸이 닫히고, 둘째 기록의 칸을 연다.
+    await render(adapter, { editResetKey: 1 });
+    expect(editBoxCount()).toBe(0);
+    await click(itemOf(MINE2.text).querySelector(EDIT), "둘째 수정 단추");
+    expect(editBoxCount()).toBe(1);
+
+    await act(async () => {
+      finish();
+    });
+    await settle(0);
+
+    // 첫째 저장이 끝나도 둘째 칸은 열려 있고 고치던 글도 그대로다.
+    expect(editBoxCount()).toBe(1);
+    expect((qAll("textarea") as HTMLTextAreaElement[]).map((t) => t.value)).toContain(MINE2.text);
+  });
+
+  it("저장하는 사이 아무 일 없이 끝나면 저장한 기록의 칸은 지금처럼 닫힌다", async () => {
+    const s = makeServer([MINE]);
+    await render(s.adapter, { editResetKey: 0 });
+    await click(itemOf(MINE.text).querySelector(EDIT), "수정 단추");
+    await click(qAll("button").find((b) => b.textContent === "저장"), "저장 단추");
+
+    expect(s.edit).toHaveBeenCalledTimes(1);
+    expect(editBoxCount()).toBe(0);
+  });
+});
+
+// ── 합친 히스토리의 수정·삭제 단추는 시안대로 흐리게 늘 보인다(NO.847 추가 E) ──
+// 시안: 평소 opacity .35, 그 기록에 마우스를 올리거나 묶음 안에 초점이 오면 1. 합친 탭(itemBadges 가 있을 때)만 그렇고,
+// 공유 단추는 지금처럼 올려야 보인다. itemBadges 가 없는 화면(일루아·옛 분야별 히스토리)은 모양이 지금과 똑같다.
+const LEGACY_ACTION_GROUP = "inline-flex items-center gap-1 opacity-0 group-hover/comment:opacity-100 focus-within:opacity-100 transition";
+const SHARE = 'button[aria-label="히스토리 링크 복사"]';
+const classesOf = (el: Element | null | undefined, what: string) => [...must(el, what).classList];
+
+describe("HistoryPanel — 합친 히스토리의 수정·삭제 단추 흐리게 보이기", () => {
+  it("itemBadges 가 있으면 수정·삭제 묶음이 opacity-[0.35] 로 늘 보이고 올리거나 초점이 오면 1이다 — opacity-0 은 없다", async () => {
+    const s = makeServer([MINE]);
+    await render(s.adapter, { itemBadges: () => <span>분야</span> });
+
+    const item = itemOf(MINE.text);
+    const edit = must(item.querySelector(EDIT), "수정 단추");
+    const del = must(item.querySelector(DELETE), "삭제 단추");
+    // 수정·삭제는 같은 묶음에 있다.
+    expect(del.parentElement).toBe(edit.parentElement);
+    const group = classesOf(edit.parentElement, "수정·삭제 묶음");
+    expect(group).toContain("opacity-[0.35]");
+    expect(group).toContain("group-hover/comment:opacity-100");
+    expect(group).toContain("focus-within:opacity-100");
+    expect(group).not.toContain("opacity-0");
+    expect(group).not.toContain("opacity-35");
+  });
+
+  it("itemBadges 가 있어도 공유 단추는 지금처럼 opacity-0 이고 올려야 보이며, 흐린 묶음 안에 들어가지 않는다", async () => {
+    const s = makeServer([MINE]);
+    await render(s.adapter, { itemBadges: () => <span>분야</span>, shareEnabled: true });
+
+    const item = itemOf(MINE.text);
+    const share = must(item.querySelector(SHARE), "공유 단추");
+    const edit = must(item.querySelector(EDIT), "수정 단추");
+    expect(share.parentElement).not.toBe(edit.parentElement);
+    const shareBox = classesOf(share.parentElement, "공유 단추 묶음");
+    expect(shareBox).toContain("opacity-0");
+    expect(shareBox).toContain("group-hover/comment:opacity-100");
+    expect(shareBox).toContain("focus-within:opacity-100");
+    expect(shareBox).not.toContain("opacity-[0.35]");
+    // 수정·삭제 묶음에는 공유가 없다.
+    expect(must(edit.parentElement, "수정·삭제 묶음").contains(share)).toBe(false);
+  });
+
+  it("itemBadges 가 있어도 카톡 보고 단추에는 흐림 클래스를 더하지 않는다", async () => {
+    const s = makeServer([MINE]);
+    await render(s.adapter, { itemBadges: () => <span>분야</span>, shareEnabled: true });
+
+    const kakao = must(itemOf(MINE.text).querySelector('button[aria-label="카톡 보고문 보기"]'), "카톡 보고 단추");
+    expect(kakao.className).not.toContain("opacity");
+    expect(kakao.parentElement?.className).toBe("ml-auto inline-flex items-center gap-1.5");
+  });
+
+  it("itemBadges 가 있고 고칠 수 없는 기록에는 흐린 묶음이 없다(빈 묶음을 두지 않는다)", async () => {
+    const s = makeServer([OTHER]);
+    await render(s.adapter, { itemBadges: () => <span>분야</span> });
+
+    const item = itemOf(OTHER.text);
+    expect(item.querySelector(EDIT)).toBeNull();
+    expect(item.querySelector(".opacity-\\[0\\.35\\]")).toBeNull();
+  });
+
+  it("itemBadges 가 없으면 수정·삭제·공유가 한 묶음에서 함께 opacity-0 이고 올리면 1이다 — 예전 클래스 그대로", async () => {
+    const s = makeServer([MINE]);
+    await render(s.adapter, { shareEnabled: true });
+
+    const item = itemOf(MINE.text);
+    const edit = must(item.querySelector(EDIT), "수정 단추");
+    const del = must(item.querySelector(DELETE), "삭제 단추");
+    const share = must(item.querySelector(SHARE), "공유 단추");
+    const group = must(edit.parentElement, "묶음");
+    expect(del.parentElement).toBe(group);
+    expect(share.parentElement).toBe(group);
+    expect(group.className).toBe(LEGACY_ACTION_GROUP);
+    expect(item.querySelector(".opacity-\\[0\\.35\\]")).toBeNull();
+  });
+
+  it("itemBadges 가 없고 공유를 안 켜도 수정·삭제 묶음은 예전 클래스 그대로다", async () => {
+    const s = makeServer([MINE]);
+    await render(s.adapter);
+
+    expect(must(itemOf(MINE.text).querySelector(EDIT)?.parentElement, "묶음").className).toBe(LEGACY_ACTION_GROUP);
   });
 });

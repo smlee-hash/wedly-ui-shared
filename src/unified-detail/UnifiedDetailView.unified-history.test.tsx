@@ -16,6 +16,7 @@ import type {
 import type { DetailHistorySourcesInput } from "./lib/detail-history-sources";
 import type { CustomerDetailLite } from "./lib/customer-detail";
 import type { UnifiedHistoryTabProps } from "./UnifiedHistoryTab";
+import { ALL_DOMAIN_FILTER } from "../unified/unified-history";
 import UnifiedDetailView from "./UnifiedDetailView";
 
 // 하이브 상세창 NO.847 — 앱이 unifiedHistory 를 주면 위 줄에 「히스토리」 탭 하나를 더하고,
@@ -26,6 +27,7 @@ import UnifiedDetailView from "./UnifiedDetailView";
 const probe = vi.hoisted(() => ({
   mounts: 0,
   latestSources: null as UnifiedHistoryTabProps["sources"] | null,
+  last: null as UnifiedHistoryTabProps | null,
 }));
 const builderProbe = vi.hoisted(() => ({ inputs: [] as DetailHistorySourcesInput[] }));
 const authProbe = vi.hoisted(() => ({ calls: 0, pending: null as Promise<string> | null }));
@@ -72,11 +74,13 @@ vi.mock("./UnifiedHistoryTab", async () => {
     }, []);
     useEffect(() => {
       probe.latestSources = props.sources;
+      probe.last = props;
     });
     return createElement("div", {
       "data-fake-history": "",
       "data-keys": props.sources.map((s) => s.key).join(","),
       "data-initial-filter": props.initialFilter ?? "",
+      "data-initial-picked": props.initialPicked ?? "",
       "data-context-domain": props.contextDomain ?? "",
       "data-draft-id": props.draftId ?? "",
       "data-user": props.currentUserName,
@@ -324,6 +328,7 @@ beforeEach(() => {
   actEnv.IS_REACT_ACT_ENVIRONMENT = true;
   probe.mounts = 0;
   probe.latestSources = null;
+  probe.last = null;
   builderProbe.inputs = [];
   authProbe.calls = 0;
   authProbe.pending = null;
@@ -873,6 +878,127 @@ describe("UnifiedDetailView(하이브) — 통합 「히스토리」 위 탭", (
       await h.rerenderWithRow(adapter, makeRow({ _id: "row-2", [FIELD]: JSON.stringify([other]) }));
 
       expect(built?.getPrimaryRow?.()).toBe(withB);
+    });
+  });
+
+  describe("23 고른 분야 단추·기록할 곳이 창을 닫을 때까지 남는다", () => {
+    const OWN = "tax-amendment";
+    const SUBSIDY = "government-subsidy";
+    const lastProps = () => {
+      if (!probe.last) throw new Error("히스토리 탭이 그려지지 않음");
+      return probe.last;
+    };
+    /** 히스토리 탭 안에서 사람이 단추를 누르거나 기록할 곳을 고른 것을 흉내 낸다 — 가짜 탭이 받은 onViewChange 를 부른다. */
+    async function press(view: { filter: string; picked: string | null }) {
+      const onViewChange = lastProps().onViewChange;
+      if (!onViewChange) throw new Error("히스토리 탭이 onViewChange 를 받지 못함");
+      await act(async () => {
+        onViewChange(view);
+      });
+      await settle();
+    }
+
+    it("23-1 처음은 「전체」·고른 곳 없음이고, 단추를 고른 뒤 기본정보를 갔다 와도 그 단추가 눌려 있다", async () => {
+      const h = await mountView(buildAdapter({ unified: UNIFIED }));
+      await click(unifiedPill(h.container));
+      expect(lastProps().initialFilter).toBe(ALL_DOMAIN_FILTER);
+      expect(lastProps().initialPicked ?? null).toBeNull();
+      expect(probe.mounts).toBe(1);
+
+      await press({ filter: SUBSIDY, picked: null });
+      await click(buttonByText(h.container, "기본정보"));
+      expect(fakeTab(h.container)).toBe(null);
+      await click(unifiedPill(h.container));
+
+      // 부품이 새로 만들어졌는데도 마지막으로 누른 단추가 이어진다.
+      expect(probe.mounts).toBe(2);
+      expect(fakeTab(h.container)?.getAttribute("data-initial-filter")).toBe(SUBSIDY);
+      expect(lastProps().initialPicked ?? null).toBeNull();
+    });
+
+    it("23-2 「전체」에서 고른 기록할 곳은 기본정보·파일 탭을 갔다 와도 남는다", async () => {
+      const h = await mountView(buildAdapter({ unified: UNIFIED, filesPanel: FilesPanelProbe }));
+      await click(unifiedPill(h.container));
+      await press({ filter: ALL_DOMAIN_FILTER, picked: SUBSIDY });
+
+      await click(buttonByText(h.container, "기본정보"));
+      await click(unifiedPill(h.container));
+      expect(fakeTab(h.container)?.getAttribute("data-initial-picked")).toBe(SUBSIDY);
+
+      await click(filesPill(h.container));
+      await click(unifiedPill(h.container));
+      expect(probe.mounts).toBe(3);
+      expect(lastProps().initialFilter).toBe(ALL_DOMAIN_FILTER);
+      expect(lastProps().initialPicked).toBe(SUBSIDY);
+    });
+
+    it("23-3 「전체」인 채 분야 탭을 보고 오면 고른 곳은 지워지고 방금 본 분야가 기본 기록할 곳이다", async () => {
+      const h = await mountView(buildAdapter({ unified: UNIFIED }));
+      await click(unifiedPill(h.container));
+      await press({ filter: ALL_DOMAIN_FILTER, picked: OWN });
+
+      await click(buttonByText(h.container, "정부지원금"));
+      await click(unifiedPill(h.container));
+
+      expect(lastProps().initialFilter).toBe(ALL_DOMAIN_FILTER);
+      expect(lastProps().initialPicked ?? null).toBeNull();
+      expect(lastProps().contextDomain).toBe(SUBSIDY);
+    });
+
+    it("23-4 분야 단추가 눌린 채면 분야 탭을 보고 와도 단추도 고른 곳도 남는다", async () => {
+      const h = await mountView(buildAdapter({ unified: UNIFIED }));
+      await click(unifiedPill(h.container));
+      await press({ filter: OWN, picked: SUBSIDY });
+
+      await click(buttonByText(h.container, "노무"));
+      await click(unifiedPill(h.container));
+
+      expect(lastProps().initialFilter).toBe(OWN);
+      expect(lastProps().initialPicked).toBe(SUBSIDY);
+      // 마지막으로 본 분야는 그대로 갱신된다.
+      expect(lastProps().contextDomain).toBe("labor-subsidy");
+    });
+
+    it("23-5 말풍선으로 열고 「전체」를 누르면 기록할 곳 기본값이 말풍선의 분야이고, 탭을 다녀와도 「전체」가 남는다", async () => {
+      const h = await mountView(buildAdapter({ unified: UNIFIED }), { initialView: "history" });
+      expect(lastProps().initialFilter).toBe(OWN);
+
+      await press({ filter: ALL_DOMAIN_FILTER, picked: null });
+      await click(buttonByText(h.container, "기본정보"));
+      await click(unifiedPill(h.container));
+
+      expect(lastProps().initialFilter).toBe(ALL_DOMAIN_FILTER);
+      expect(lastProps().contextDomain).toBe(OWN);
+    });
+
+    it("23-6 다른 업체(행)로 바뀌면 눌린 단추·고른 곳·마지막으로 본 분야가 남지 않는다", async () => {
+      const adapter = buildAdapter({ unified: UNIFIED });
+      const h = await mountView(adapter);
+      await click(buttonByText(h.container, "정부지원금"));
+      await click(unifiedPill(h.container));
+      expect(lastProps().contextDomain).toBe(SUBSIDY);
+      await press({ filter: SUBSIDY, picked: OWN });
+
+      await h.rerenderWithRow(adapter, makeRow({ _id: "row-2" }));
+
+      expect(lastProps().draftId).toBe("row-2");
+      expect(lastProps().initialFilter).toBe(ALL_DOMAIN_FILTER);
+      expect(lastProps().initialPicked ?? null).toBeNull();
+      expect(lastProps().contextDomain).toBe(OWN);
+    });
+
+    it("23-7 같은 업체의 새 행이 내려와도 눌린 단추·고른 곳은 그대로다", async () => {
+      const adapter = buildAdapter({ unified: UNIFIED });
+      const h = await mountView(adapter);
+      await click(unifiedPill(h.container));
+      await press({ filter: SUBSIDY, picked: OWN });
+
+      await h.rerenderWithRow(adapter, makeRow({ "03대표자명": "새 대표" }));
+      await click(buttonByText(h.container, "기본정보"));
+      await click(unifiedPill(h.container));
+
+      expect(lastProps().initialFilter).toBe(SUBSIDY);
+      expect(lastProps().initialPicked).toBe(OWN);
     });
   });
 });
