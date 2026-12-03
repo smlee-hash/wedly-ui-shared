@@ -3890,8 +3890,13 @@ export default function UnifiedDetailView({
   // ★"행이 0건"과 "못 불러왔다"는 다르다 — 못 불러온 상태에서 첫 메모 입력칸이 열리면
   //  거기 저장할 때 새 계약 줄이 생긴다(자료 어긋남). 아래 부품이 이 값을 보고 그 통로를 닫는다.
   const [rowsLoadFailed, setRowsLoadFailed] = useState(false);
-  // 합친 「히스토리」 탭이 처음 그려질 때 눌려 있을 분야 단추 — 목록 말풍선으로 열 때만 바꾼다. 처음엔 「전체」.
-  const [historyFilterInit, setHistoryFilterInit] = useState<string>(ALL_DOMAIN_FILTER);
+  // 합친 「히스토리」 탭에서 지금 눌린 분야 단추와 직접 고른 기록할 곳 — 탭이 사라졌다 다시 생겨도(위 탭 이동) 이어 가려고
+  // 부모가 들고 있다. 히스토리 탭이 알려 주는 대로 맞추고, 탭을 새로 그릴 때 처음 값으로 되돌려 준다. 처음엔 「전체」·고른 곳 없음.
+  // 목록 말풍선으로 열 때는 그 분야 단추가 눌린다. 창을 닫았다 다시 열면 부품이 새로 생겨 「전체」로 돌아온다.
+  const [historyFilter, setHistoryFilter] = useState<string>(ALL_DOMAIN_FILTER);
+  const [historyPicked, setHistoryPicked] = useState<string | null>(null);
+  // 마지막으로 본 분야 — 합친 히스토리 「전체」에서 새 글을 쓸 곳의 기본값이 된다(아래에서 파생 갱신). 말풍선 효과가 먼저 쓰므로 여기 둔다.
+  const [lastGroupKey, setLastGroupKey] = useState<string | null>(null);
   const [detailStateOwner, setDetailStateOwner] = useState(detailOwner);
   // 새 회사의 자식이 commit되기 전에 이전 자료·편집 경로를 제거한다. 늦은 effect에만 맡기지 않는다.
   if (detailStateOwner !== detailOwner) {
@@ -3900,8 +3905,10 @@ export default function UnifiedDetailView({
     setLoading(true);
     setError(null);
     setRowsLoadFailed(false);
-    // 다른 회사로 바뀌면 필터도 「전체」로 — 이전 회사에서 눌러 둔 분야가 남지 않게.
-    setHistoryFilterInit(ALL_DOMAIN_FILTER);
+    // 다른 회사로 바뀌면 필터도 「전체」로 — 이전 회사에서 눌러 둔 분야·고른 기록할 곳·마지막으로 본 분야가 남지 않게.
+    setHistoryFilter(ALL_DOMAIN_FILTER);
+    setHistoryPicked(null);
+    if (detailStateOwner.entryId !== detailOwner.entryId) setLastGroupKey(null);
   }
   // 3분할 내용을 쓰는 상태(넓은 화면 나란히 / 좁은 화면 전환) — 처음 탭을 정하는 데도 쓰려고 앞에서 계산한다.
   const threePane = layout === "wide" && !isNew;
@@ -4326,7 +4333,10 @@ export default function UnifiedDetailView({
       // 연결부가 아직 없어도 정할 수 있게 연결부가 아니라 분야 목록으로 가린다 — 모르는 키는 탭이 「전체」로 본다.
       const isHistoryKey = target !== null && visibleGroups.some((g) => g.key === target && !customIdSet.has(g.key));
       setActiveTab(UNIFIED_HISTORY_TAB);
-      setHistoryFilterInit(isHistoryKey && target ? target : ALL_DOMAIN_FILTER);
+      setHistoryFilter(isHistoryKey && target ? target : ALL_DOMAIN_FILTER);
+      setHistoryPicked(null);
+      // 말풍선으로 연 분야가 「마지막으로 본 분야」다 — 나중에 「전체」를 눌러도 기록할 곳 기본값이 그 분야다.
+      if (isHistoryKey && target) setLastGroupKey(target);
       setNarrowPane(threePane && adapter.components.wideCenterPanel ? "center" : "side");
       didInitHistoryRef.current = true;
       return;
@@ -4428,10 +4438,11 @@ export default function UnifiedDetailView({
   const currentGroup = orderedGroups.find((g) => g.key === activeTab) ?? null;
   const currentRows = currentGroup ? rowsOfGroup(detail, currentGroup) : [];
 
-  // 마지막으로 본 분야 — 합친 히스토리 「전체」에서 새 글을 쓸 곳의 기본값이 된다.
-  // 렌더 중 달라졌으면 바로 맞춘다(파생 상태). 합친 탭·기본정보·추가 탭으로 가도 남는다.
-  const [lastGroupKey, setLastGroupKey] = useState<string | null>(null);
+  // 마지막으로 본 분야 — 렌더 중 달라졌으면 바로 맞춘다(파생 상태). 합친 탭·기본정보·추가 탭으로 가도 남는다.
   if (unifiedOn && currentGroup && currentGroup.key !== lastGroupKey) setLastGroupKey(currentGroup.key);
+  // 「전체」가 눌린 채 분야 탭을 보면 직접 고른 기록할 곳은 지워진다 — 방금 본 분야가 기본이 된다(승인 시안).
+  // 분야 단추가 눌려 있으면 지우지 않고, 기본정보·파일 탭은 분야 탭이 아니라서 둘 다 남는다. 분야 탭을 보는 동안은 히스토리 탭이 안 보인다.
+  if (unifiedOn && currentGroup && historyFilter === ALL_DOMAIN_FILTER && historyPicked !== null) setHistoryPicked(null);
   // 기록할 곳 기본값: 마지막으로 본 분야 → 목록 말풍선의 우선 분야 → 쓸 수 있는 첫 분야 → 없음. 연결부에 있는 분야만 쓴다.
   const historySourceKeys = unifiedSources ? unifiedSources.sources.map((s) => s.key) : [];
   const contextDomain =
@@ -4454,7 +4465,12 @@ export default function UnifiedDetailView({
           <UnifiedHistoryTab
             key={entryId}
             sources={unifiedSources.sources}
-            initialFilter={historyFilterInit}
+            initialFilter={historyFilter}
+            initialPicked={historyPicked}
+            onViewChange={(view) => {
+              setHistoryFilter(view.filter);
+              setHistoryPicked(view.picked);
+            }}
             contextDomain={contextDomain}
             currentUserName={userName}
             ownSource={unifiedCfg.ownSource ?? "erp"}

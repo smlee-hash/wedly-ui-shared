@@ -92,6 +92,7 @@ vi.mock("./UnifiedHistoryTab", async () => {
         "data-fake-history": "",
         "data-keys": props.sources.map((s) => s.key).join(","),
         "data-initial-filter": props.initialFilter,
+        "data-initial-picked": props.initialPicked ?? "",
         "data-context-domain": props.contextDomain ?? "",
         "data-draft-id": props.draftId,
       },
@@ -752,6 +753,146 @@ describe("UnifiedDetailView — 통합 「히스토리」·「파일」 위 탭"
     const first = await mountView(buildAdapter({ unified: { readOnlyGroups: [OWN_DOMAIN] } }));
     await click(pill(first.container, "history"));
     expect(lastProps().contextDomain).toBe(SUBSIDY);
+  });
+
+  describe("14b. 고른 분야 단추·기록할 곳이 창을 닫을 때까지 남는다(NO.847)", () => {
+    /** 히스토리 탭 안에서 사람이 단추를 누르거나 기록할 곳을 고른 것을 흉내 낸다 — 가짜 탭이 받은 onViewChange 를 부른다. */
+    async function press(view: { filter: string; picked: string | null }) {
+      const onViewChange = lastProps().onViewChange;
+      if (!onViewChange) throw new Error("히스토리 탭이 onViewChange 를 받지 못함");
+      await act(async () => {
+        onViewChange(view);
+      });
+      await settle();
+    }
+    const CERT_LABEL = labelOf("cert");
+
+    it("처음 열면 「전체」·고른 곳 없음으로 시작하고, 단추를 고른 뒤 기본정보를 갔다 와도 그 단추가 눌려 있다", async () => {
+      const h = await mountView(buildAdapter({ unified: {}, subsidyPanel: true }));
+      await click(pill(h.container, "history"));
+      expect(lastProps().initialFilter).toBe(ALL_DOMAIN_FILTER);
+      expect(lastProps().initialPicked ?? null).toBeNull();
+      expect(typeof lastProps().onViewChange).toBe("function");
+      expect(mocks.tab.mounts).toBe(1);
+
+      await press({ filter: SUBSIDY, picked: null });
+      await click(only(h.container, "기본정보"));
+      expect(fakeCount(h.container)).toBe(0);
+      await click(pill(h.container, "history"));
+
+      // 부품이 새로 만들어졌는데도 마지막으로 누른 단추가 이어진다.
+      expect(mocks.tab.mounts).toBe(2);
+      expect(mocks.tab.unmounts).toBe(1);
+      expect(lastProps().initialFilter).toBe(SUBSIDY);
+      expect(fakeHistory(h.container).getAttribute("data-initial-filter")).toBe(SUBSIDY);
+      expect(lastProps().initialPicked ?? null).toBeNull();
+    });
+
+    it("「전체」에서 기록할 곳을 고른 뒤 기본정보·파일 탭을 갔다 오면 고른 곳이 남는다", async () => {
+      const h = await mountView(buildAdapter({ unified: {}, subsidyPanel: true }));
+      await click(pill(h.container, "history"));
+      await press({ filter: ALL_DOMAIN_FILTER, picked: "cert" });
+
+      await click(only(h.container, "기본정보"));
+      await click(pill(h.container, "history"));
+      expect(lastProps().initialFilter).toBe(ALL_DOMAIN_FILTER);
+      expect(lastProps().initialPicked).toBe("cert");
+      expect(fakeHistory(h.container).getAttribute("data-initial-picked")).toBe("cert");
+
+      await click(pill(h.container, "files"));
+      await click(pill(h.container, "history"));
+      expect(mocks.tab.mounts).toBe(3);
+      expect(lastProps().initialFilter).toBe(ALL_DOMAIN_FILTER);
+      expect(lastProps().initialPicked).toBe("cert");
+    });
+
+    it("「전체」가 눌린 채 기록할 곳을 고르고 분야 탭을 보고 오면, 고른 곳은 지워지고 방금 본 분야가 기본 기록할 곳이다", async () => {
+      // 정부지원금은 앱 고유 패널이라 연결부를 직접 줘야 기록할 곳 목록에 든다(안 주면 contextDomain 이 첫 분야로 빠진다).
+      const h = await mountView(buildAdapter({ unified: spyConfig(newSeen()), subsidyPanel: true }));
+      await click(pill(h.container, "history"));
+      await press({ filter: ALL_DOMAIN_FILTER, picked: "cert" });
+
+      await click(only(h.container, SUBSIDY_LABEL));
+      await click(pill(h.container, "history"));
+
+      expect(lastProps().initialFilter).toBe(ALL_DOMAIN_FILTER);
+      expect(lastProps().initialPicked ?? null).toBeNull();
+      expect(lastProps().contextDomain).toBe(SUBSIDY);
+      expect(fakeHistory(h.container).getAttribute("data-initial-picked")).toBe("");
+    });
+
+    it("분야 단추가 눌린 채 기록할 곳을 고르고 분야 탭을 보고 오면 단추도 고른 곳도 남는다", async () => {
+      const h = await mountView(buildAdapter({ unified: spyConfig(newSeen()), subsidyPanel: true }));
+      await click(pill(h.container, "history"));
+      await press({ filter: OWN_DOMAIN, picked: "cert" });
+
+      await click(only(h.container, SUBSIDY_LABEL));
+      await click(pill(h.container, "history"));
+
+      expect(lastProps().initialFilter).toBe(OWN_DOMAIN);
+      expect(lastProps().initialPicked).toBe("cert");
+      // 마지막으로 본 분야는 그대로 갱신된다.
+      expect(lastProps().contextDomain).toBe(SUBSIDY);
+    });
+
+    it("분야 단추를 눌러 고른 곳이 풀린 뒤에는 분야 탭을 다녀와도 고른 곳이 없다", async () => {
+      const h = await mountView(buildAdapter({ unified: {}, subsidyPanel: true }));
+      await click(pill(h.container, "history"));
+      await press({ filter: ALL_DOMAIN_FILTER, picked: "cert" });
+      await press({ filter: SUBSIDY, picked: null });
+
+      await click(only(h.container, CERT_LABEL));
+      await click(pill(h.container, "history"));
+
+      expect(lastProps().initialFilter).toBe(SUBSIDY);
+      expect(lastProps().initialPicked ?? null).toBeNull();
+    });
+
+    it("목록 말풍선으로 열면 그 분야가 마지막으로 본 분야다 — 우선 분야에 기록이 없어 다른 분야가 골라져도 「전체」를 누르면 기록할 곳이 말풍선 분야다", async () => {
+      const adapter = buildAdapter({ unified: {}, loadDomainRows: async () => detailOf({ ownCommentCount: 2 }) });
+      const h = await mountView(adapter, { view: { openOnHistory: true, historyPreferredGroup: SUBSIDY } });
+
+      // 우선 분야(정부지원금)에는 기록이 없어 기록이 있는 경정청구가 골라진다.
+      expect(lastProps().initialFilter).toBe(OWN_DOMAIN);
+      expect(lastProps().initialPicked ?? null).toBeNull();
+      expect(lastProps().contextDomain).toBe(OWN_DOMAIN);
+
+      await press({ filter: ALL_DOMAIN_FILTER, picked: null });
+      await click(only(h.container, "기본정보"));
+      await click(pill(h.container, "history"));
+      expect(lastProps().initialFilter).toBe(ALL_DOMAIN_FILTER);
+      expect(lastProps().contextDomain).toBe(OWN_DOMAIN);
+    });
+
+    it("다른 회사(행)로 바뀌면 눌린 단추도 고른 곳도 「전체」·없음으로 돌아온다", async () => {
+      const adapter = buildAdapter({ unified: {}, subsidyPanel: true });
+      const h = await mountView(adapter);
+      await click(pill(h.container, "history"));
+      await press({ filter: SUBSIDY, picked: "cert" });
+
+      await h.rerender(makeRow("row-2"), adapter);
+
+      expect(fakeCount(h.container)).toBe(1);
+      expect(lastProps().draftId).toBe("row-2");
+      expect(lastProps().initialFilter).toBe(ALL_DOMAIN_FILTER);
+      expect(lastProps().initialPicked ?? null).toBeNull();
+    });
+
+    it("다른 회사(행)로 바뀌면 앞 회사에서 마지막으로 본 분야가 기록할 곳 기본값으로 남지 않는다", async () => {
+      const adapter = buildAdapter({ unified: spyConfig(newSeen()), subsidyPanel: true });
+      const h = await mountView(adapter);
+      await click(pill(h.container, "history"));
+      const firstDefault = lastProps().contextDomain;
+      expect(firstDefault).not.toBe(SUBSIDY);
+      await click(only(h.container, SUBSIDY_LABEL));
+      await click(pill(h.container, "history"));
+      expect(lastProps().contextDomain).toBe(SUBSIDY);
+
+      await h.rerender(makeRow("row-2"), adapter);
+
+      expect(lastProps().draftId).toBe("row-2");
+      expect(lastProps().contextDomain).toBe(firstDefault);
+    });
   });
 
   it("15. 추가 탭 단추는 그대로 동작한다 — 누르면 내용이 보이고 히스토리 알약을 누르면 내려간다", async () => {
