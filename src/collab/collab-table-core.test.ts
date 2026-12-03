@@ -14,6 +14,7 @@ import {
   defaultFormatCellValue,
   composeRowClassName,
   arrangeGroupedRows,
+  groupSortRepresentative,
   colWidthsSignature,
   type RowData,
   type SortRule,
@@ -369,7 +370,7 @@ describe("arrangeGroupedRows — 회사 묶음 정렬·페이지(1단계)", () =
     expect(r.continuationKeys.has("B::0")).toBe(false);
   });
 
-  it("정렬은 회사 단위(대표=첫 줄)로 하고 차수 줄은 붙여 둔다", () => {
+  it("정렬은 회사 단위(대표값=첫 줄, 빈 칸은 다음 줄 값)로 하고 차수 줄은 붙여 둔다", () => {
     const r = arrangeGroupedRows(rows, {
       groupKey: "_id", sortConfig: [{ key: "계약일", direction: "asc" }], currentPage: 1, pageSize: 100,
     });
@@ -380,6 +381,158 @@ describe("arrangeGroupedRows — 회사 묶음 정렬·페이지(1단계)", () =
     const r = arrangeGroupedRows(rows, { groupKey: "_id", sortConfig: null, currentPage: 1, pageSize: 1 });
     expect(r.totalPages).toBe(2);
     expect(r.pagedRows.map((x) => x._id)).toEqual(["A", "A"]);
+  });
+});
+
+describe("arrangeGroupedRows — 첫 줄 정렬 칸이 비어도 회사가 뒤로 밀리지 않는다", () => {
+  // 가: 첫 줄(최신 차수) 계약일이 비고 둘째 줄에 날짜가 있다 / 나·다: 첫 줄에 날짜가 있다.
+  const build = (): RowData[] => [
+    { _id: "A", _rowKey: "A::0", 상호명: "가", 계약일: "", 구분: "갑", 차수: "2차" },
+    { _id: "A", _rowKey: "A::1", 상호명: "가", 계약일: "2025-03-01", 구분: "갑", 차수: "1차" },
+    { _id: "B", _rowKey: "B::0", 상호명: "나", 계약일: "2024-01-01", 구분: "갑", 차수: "1차" },
+    { _id: "C", _rowKey: "C::0", 상호명: "다", 계약일: "2026-01-01", 구분: "갑", 차수: "1차" },
+  ];
+  const arrange = (rows: RowData[], sortConfig: SortRule[]) =>
+    arrangeGroupedRows(rows, { groupKey: "_id", sortConfig, currentPage: 1, pageSize: 100 });
+  const companyOrder = (rows: RowData[]) => [...new Set(rows.map((x) => x._id))];
+
+  it("계약일 내림차순이면 다, 가, 나 순이다(가가 맨 뒤가 아니다)", () => {
+    const r = arrange(build(), [{ key: "계약일", direction: "desc" }]);
+    expect(companyOrder(r.pagedRows)).toEqual(["C", "A", "B"]);
+    // 같은 회사의 차수 줄은 붙어 있고 원래 순서를 지킨다.
+    expect(r.pagedRows.map((x) => x._rowKey)).toEqual(["C::0", "A::0", "A::1", "B::0"]);
+  });
+
+  it("계약일 오름차순이면 나, 가, 다 순이다", () => {
+    const r = arrange(build(), [{ key: "계약일", direction: "asc" }]);
+    expect(companyOrder(r.pagedRows)).toEqual(["B", "A", "C"]);
+  });
+
+  it("모든 줄이 빈 회사는 내림·오름 모두 맨 뒤다", () => {
+    const withEmpty = (): RowData[] => [
+      { _id: "D", _rowKey: "D::0", 상호명: "라", 계약일: null },
+      { _id: "D", _rowKey: "D::1", 상호명: "라", 계약일: "" },
+      ...build(),
+    ];
+    const desc = arrange(withEmpty(), [{ key: "계약일", direction: "desc" }]);
+    expect(companyOrder(desc.pagedRows)).toEqual(["C", "A", "B", "D"]);
+    const asc = arrange(withEmpty(), [{ key: "계약일", direction: "asc" }]);
+    expect(companyOrder(asc.pagedRows)).toEqual(["B", "A", "C", "D"]);
+  });
+
+  it("첫 줄에 값이 있으면 다음 줄 값보다 첫 줄 값이 우선한다", () => {
+    const rows: RowData[] = [
+      { _id: "E", _rowKey: "E::0", 계약일: "2024-01-01" },
+      { _id: "E", _rowKey: "E::1", 계약일: "2030-01-01" },
+      { _id: "F", _rowKey: "F::0", 계약일: "2025-01-01" },
+    ];
+    const asc = arrange(rows, [{ key: "계약일", direction: "asc" }]);
+    expect(companyOrder(asc.pagedRows)).toEqual(["E", "F"]);
+    const desc = arrange(rows, [{ key: "계약일", direction: "desc" }]);
+    expect(companyOrder(desc.pagedRows)).toEqual(["F", "E"]);
+  });
+
+  it("규칙이 두 개일 때 2순위 칸도 같은 방식으로 채워서 비교한다", () => {
+    const rows: RowData[] = [
+      { _id: "G", _rowKey: "G::0", 구분: "갑", 계약일: null },
+      { _id: "G", _rowKey: "G::1", 구분: "갑", 계약일: "2025-03-01" },
+      { _id: "H", _rowKey: "H::0", 구분: "갑", 계약일: "2024-01-01" },
+      { _id: "I", _rowKey: "I::0", 구분: "갑", 계약일: "2026-01-01" },
+    ];
+    const r = arrange(rows, [
+      { key: "구분", direction: "asc" },
+      { key: "계약일", direction: "asc" },
+    ]);
+    expect(companyOrder(r.pagedRows)).toEqual(["H", "G", "I"]);
+  });
+
+  it("정렬해도 원본 줄은 바뀌지 않는다(빈 값 그대로·내부 칸이 붙지 않음)", () => {
+    const rows = build();
+    const snapshot = JSON.parse(JSON.stringify(rows)) as RowData[];
+    const r = arrange(rows, [{ key: "계약일", direction: "desc" }]);
+    const first = r.pagedRows.find((x) => x._rowKey === "A::0");
+    expect(first).toBe(rows[0]);
+    expect(first?.계약일).toBe("");
+    expect("__gidx" in (first as object)).toBe(false);
+    expect(rows).toEqual(snapshot);
+    for (const row of r.pagedRows) expect("__gidx" in row).toBe(false);
+  });
+});
+
+describe("groupSortRepresentative — 회사 정렬용 대표 줄", () => {
+  const rule = (key: string): SortRule => ({ key, direction: "asc" });
+
+  it("첫 줄 값이 있으면 그대로 두고, 첫 줄의 복사본을 돌려준다", () => {
+    const g: RowData[] = [
+      { 계약일: "2024-01-01", 차수: "2차" },
+      { 계약일: "2030-01-01", 차수: "1차" },
+    ];
+    const rep = groupSortRepresentative(g, [rule("계약일")]);
+    expect(rep).toEqual({ 계약일: "2024-01-01", 차수: "2차" });
+    expect(rep).not.toBe(g[0]);
+  });
+
+  it("첫 줄이 비어 있으면(null·undefined·빈 문자열) 다음 줄부터 처음 나오는 값으로 채운다", () => {
+    const empties: RowData[][] = [
+      [{ 계약일: null }, { 계약일: "2025-03-01" }],
+      // 실제 줄에는 값이 없는(undefined) 칸이 올 수 있어 타입 밖 값을 일부러 넣는다.
+      [{ 계약일: undefined } as unknown as RowData, { 계약일: "2025-03-01" }],
+      [{ 계약일: "" }, { 계약일: null }, { 계약일: "2025-03-01" }, { 계약일: "2020-01-01" }],
+      [{ }, { 계약일: "2025-03-01" }],
+    ];
+    for (const g of empties) {
+      expect(groupSortRepresentative(g, [rule("계약일")]).계약일).toBe("2025-03-01");
+    }
+  });
+
+  it("끝까지 빈 값이면 그대로 둔다", () => {
+    const g: RowData[] = [{ 계약일: "" }, { 계약일: null }, { 계약일: undefined } as unknown as RowData];
+    expect(groupSortRepresentative(g, [rule("계약일")]).계약일).toBe("");
+  });
+
+  it("정렬 규칙에 있는 칸만 채우고 나머지 칸은 첫 줄 그대로 둔다", () => {
+    const g: RowData[] = [
+      { 계약일: "", 담당자: "", 차수: "2차" },
+      { 계약일: "2025-03-01", 담당자: "홍길동", 차수: "1차" },
+    ];
+    const rep = groupSortRepresentative(g, [rule("계약일")]);
+    expect(rep.계약일).toBe("2025-03-01");
+    expect(rep.담당자).toBe("");
+    expect(rep.차수).toBe("2차");
+  });
+
+  it("규칙마다 따로 채운다(1순위·2순위가 서로 다른 줄에서 올 수 있다)", () => {
+    const g: RowData[] = [
+      { 구분: "", 계약일: "2024-01-01" },
+      { 구분: "갑", 계약일: "2030-01-01" },
+    ];
+    const rep = groupSortRepresentative(g, [rule("구분"), rule("계약일")]);
+    expect(rep.구분).toBe("갑");
+    expect(rep.계약일).toBe("2024-01-01");
+  });
+
+  it("0·false는 빈 값이 아니다(sortRows 와 같은 판정)", () => {
+    const g: RowData[] = [{ 금액: 0 }, { 금액: 500 }];
+    expect(groupSortRepresentative(g, [rule("금액")]).금액).toBe(0);
+  });
+
+  it("입력 줄은 절대 바꾸지 않는다", () => {
+    const g: RowData[] = [
+      { 계약일: "", 차수: "2차" },
+      { 계약일: "2025-03-01", 차수: "1차" },
+    ];
+    const snapshot = JSON.parse(JSON.stringify(g)) as RowData[];
+    const rep = groupSortRepresentative(g, [rule("계약일")]);
+    expect(g).toEqual(snapshot);
+    expect(g[0].계약일).toBe("");
+    expect(rep).not.toBe(g[0]);
+  });
+
+  it("규칙이 없거나 한 줄뿐인 묶음도 복사본을 돌려준다", () => {
+    const g: RowData[] = [{ 계약일: "" }];
+    expect(groupSortRepresentative(g, [])).toEqual({ 계약일: "" });
+    expect(groupSortRepresentative(g, [rule("계약일")])).toEqual({ 계약일: "" });
+    expect(groupSortRepresentative(g, [rule("계약일")])).not.toBe(g[0]);
   });
 });
 
