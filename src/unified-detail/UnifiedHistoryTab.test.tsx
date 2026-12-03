@@ -1512,3 +1512,135 @@ describe("UnifiedHistoryTab — 고치기·지우기 뒤 알림", () => {
     expect(toast()).toBeNull();
   });
 });
+
+// ── 고른 분야 단추·기록할 곳을 부모가 기억하게 하는 선택 속성(NO.847) ──
+// 상세창이 위 탭을 오가며 이 부품을 새로 만들어도 부모가 마지막 선택을 되돌려 줄 수 있게 한다.
+describe("UnifiedHistoryTab — initialPicked·onViewChange(고른 선택 기억)", () => {
+  it("initialPicked 가 쓸 수 있는 분야 키면 처음부터 그 곳이 기록할 곳이다 — 눌린 단추는 initialFilter 대로다", async () => {
+    const set = makeSet();
+    await render(set.sources, { contextDomain: "gov", initialPicked: "cert" });
+
+    expect(composeSelect().value).toBe("cert");
+    expect(filterButtons().map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "false"]);
+    expect(composerTextarea().placeholder).toContain("인증 히스토리를 입력하세요");
+
+    // 처음 그릴 때만 읽는다 — 나중에 값이 바뀌어도 따라가지 않는다.
+    await rerender({ initialPicked: "tax" });
+    expect(composeSelect().value).toBe("cert");
+  });
+
+  it("initialPicked 로 시작해 글을 보내면 고른 곳 저장소로 간다", async () => {
+    const set = makeSet();
+    await render(set.sources, { contextDomain: "gov", initialPicked: "cert" });
+
+    await send("인증에 남김");
+
+    expect(set.cert.create).toHaveBeenCalledTimes(1);
+    expect([set.tax.create, set.gov.create].map((f) => f.mock.calls.length)).toEqual([0, 0]);
+  });
+
+  const badPicked: Array<[string, string | null | undefined]> = [
+    ["쓸 수 없는 분야", "cert"],
+    ["없는 분야 키", "nobody"],
+    ["null", null],
+    ["안 준 값", undefined],
+  ];
+  for (const [label, bad] of badPicked) {
+    it(`initialPicked 가 ${label}면 무시하고 기본 기록할 곳을 쓴다`, async () => {
+      const set = makeSet({ certWritable: false });
+      await render(set.sources, { contextDomain: "gov", initialPicked: bad });
+      expect(composeSelect().value).toBe("gov");
+
+      // 보내도 정부지원금으로 간다 — 연결부가 읽는 값도 무시된 값이다.
+      await send("정부지원금에 남김");
+      expect(set.gov.create).toHaveBeenCalledTimes(1);
+      expect([set.tax.create, set.cert.create].map((f) => f.mock.calls.length)).toEqual([0, 0]);
+    });
+  }
+
+  it("onViewChange 는 단추를 누를 때와 기록할 곳을 고를 때만 지금 단추와 고른 곳으로 불린다 — 그리기만 해서는 안 불린다", async () => {
+    const set = makeSet();
+    const onViewChange = vi.fn<NonNullable<UnifiedHistoryTabProps["onViewChange"]>>();
+    await render(set.sources, { onViewChange, contextDomain: "gov" });
+    await settle(1000);
+    expect(onViewChange).toHaveBeenCalledTimes(0);
+
+    await click(filterButton("tax"), "경정청구 단추");
+    expect(onViewChange).toHaveBeenLastCalledWith({ filter: "tax", picked: null });
+
+    await pickCompose("cert");
+    expect(onViewChange).toHaveBeenLastCalledWith({ filter: "tax", picked: "cert" });
+
+    // 단추를 다시 누르면 고른 곳이 풀린 채 알린다 — 같은 단추여도 부른다.
+    await click(filterButton("tax"), "경정청구 단추");
+    expect(onViewChange).toHaveBeenLastCalledWith({ filter: "tax", picked: null });
+
+    await click(filterButton("all"), "전체 단추");
+    expect(onViewChange).toHaveBeenLastCalledWith({ filter: "all", picked: null });
+    expect(onViewChange).toHaveBeenCalledTimes(4);
+  });
+
+  it("onViewChange 를 안 줘도 단추와 기록할 곳 고르기가 지금처럼 된다", async () => {
+    const set = makeSet();
+    await render(set.sources);
+
+    await click(filterButton("gov"), "정부지원금 단추");
+    await pickCompose("cert");
+    expect(filterButton("gov").getAttribute("aria-pressed")).toBe("true");
+    expect(composeSelect().value).toBe("cert");
+  });
+
+  it("단추를 누르면 열려 있던 고치기 칸이 저장 없이 닫힌다 — 같은 단추를 다시 눌러도 닫힌다", async () => {
+    const set = makeSet();
+    await render(set.sources);
+    const editBoxes = () => qAll("textarea").length - 1; // 작성칸 입력칸 하나를 뺀 수정 칸 수
+
+    await click(itemOf(TAX_ONLY.text).querySelector(EDIT), "경정청구 기록의 수정 단추");
+    expect(editBoxes()).toBe(1);
+    await click(filterButton("gov"), "정부지원금 단추");
+    expect(editBoxes()).toBe(0);
+
+    // 그 기록이 다시 보이는 「전체」로 돌아와도 칸은 닫혀 있다.
+    await click(filterButton("all"), "전체 단추");
+    expect(editBoxes()).toBe(0);
+    await click(itemOf(TAX_ONLY.text).querySelector(EDIT), "경정청구 기록의 수정 단추");
+    expect(editBoxes()).toBe(1);
+    // 이미 눌려 있는 「전체」를 다시 눌러도 닫힌다.
+    await click(filterButton("all"), "전체 단추");
+    expect(editBoxes()).toBe(0);
+
+    // 닫을 때 고치던 글은 버려지고, 저장소 edit 은 한 번도 안 불렸다.
+    await click(itemOf(TAX_ONLY.text).querySelector(EDIT), "경정청구 기록의 수정 단추");
+    const box = must(qAll("textarea").find((t) => (t as HTMLTextAreaElement).value === TAX_ONLY.text), "수정 칸") as HTMLTextAreaElement;
+    await typeInto(box, "고치다 만 글");
+    await click(filterButton("tax"), "경정청구 단추");
+    expect(editBoxes()).toBe(0);
+    expect(set.tax.edit).toHaveBeenCalledTimes(0);
+    await click(itemOf(TAX_ONLY.text).querySelector(EDIT), "경정청구 기록의 수정 단추");
+    expect((qAll("textarea") as HTMLTextAreaElement[]).map((t) => t.value)).toContain(TAX_ONLY.text);
+  });
+
+  it("기록할 곳을 고르는 것은 단추가 아니라서 열려 있던 고치기 칸을 닫지 않는다", async () => {
+    const set = makeSet();
+    await render(set.sources);
+
+    await click(itemOf(TAX_ONLY.text).querySelector(EDIT), "경정청구 기록의 수정 단추");
+    await pickCompose("cert");
+
+    expect(qAll("textarea").length - 1).toBe(1);
+  });
+});
+
+describe("UnifiedHistoryTab — 분야 점 색", () => {
+  it("네 번째 분야 점은 글씨 색이 진한 금색(bg-wedly-gold-ink)이다 — 앞 셋은 그대로다", async () => {
+    const set = makeSet();
+    const extra = makeSource("extra", [], { label: "기업인증" });
+    await render([...set.sources, extra]);
+
+    const dotOf = (key: string) => must(filterButton(key).querySelector('span[aria-hidden="true"]'), `${key} 점`);
+    expect(dotOf("tax").className).toBe("h-1.5 w-1.5 shrink-0 rounded-full bg-wedly-accent");
+    expect(dotOf("gov").className).toBe("h-1.5 w-1.5 shrink-0 rounded-full bg-wedly-green");
+    expect(dotOf("cert").className).toBe("h-1.5 w-1.5 shrink-0 rounded-full bg-wedly-purple");
+    expect(dotOf("extra").className).toBe("h-1.5 w-1.5 shrink-0 rounded-full bg-wedly-gold-ink");
+  });
+});

@@ -2533,10 +2533,15 @@ export default function UnifiedDetailView({
   );
   // 통합 탭을 보다가 어댑터가 바뀌어 꺼지면 기본정보로 — 렌더 중에 맞춰 빈 화면이 한 번도 안 보이게 한다.
   if (!unifiedOn && activeTab.startsWith(UNIFIED_TAB_PREFIX)) setActiveTab("__basic__");
-  // 말풍선으로 열면 통합 탭에서도 자기 분야 단추가 눌린 채 열린다(그 분야가 목록에 없으면 부품이 「전체」로 본다).
-  const [historyFilterInit] = useState<string>(() =>
+  // 합친 「히스토리」 탭에서 지금 눌린 분야 단추와 직접 고른 기록할 곳 — 탭이 사라졌다 다시 생겨도(위 탭 이동) 이어 가려고
+  // 부모가 들고 있다. 히스토리 탭이 알려 주는 대로 맞추고, 탭을 새로 그릴 때 처음 값으로 되돌려 준다.
+  // 말풍선으로 열면 자기 분야 단추가 눌린 채 열린다(그 분야가 목록에 없으면 부품이 「전체」로 본다). 그 밖에는 「전체」·고른 곳 없음.
+  const [historyFilter, setHistoryFilter] = useState<string>(() =>
     initialView === "history" && unifiedOn ? adapter.ownDomain : ALL_DOMAIN_FILTER,
   );
+  const [historyPicked, setHistoryPicked] = useState<string | null>(null);
+  // 마지막으로 본 분야 — 합친 히스토리 「전체」에서 새 글을 쓸 곳의 기본값이 된다(아래에서 파생 갱신).
+  const [lastGroupKey, setLastGroupKey] = useState<string | null>(null);
   // 히스토리 부품에 넘길 사용자 이름 — 통합 탭을 켰을 때만 읽는다(언마운트 뒤 결과는 버린다).
   const [userName, setUserName] = useState<string | null>(null);
   useEffect(() => {
@@ -2559,6 +2564,14 @@ export default function UnifiedDetailView({
 
   // 상호명(회사 이름) 인라인 수정 — 사용자가 헤더 제목을 눌러 바로 고친다(보이면 수정 가능). 저장은 상세 항목(_id)에 반영.
   const entryId = String((row as Record<string, unknown>)["_id"] ?? "");
+  // 다른 업체로 바뀌면 필터도 「전체」로 — 이전 업체에서 눌러 둔 분야·고른 기록할 곳·마지막으로 본 분야가 남지 않게.
+  const [historyOwnerId, setHistoryOwnerId] = useState(entryId);
+  if (historyOwnerId !== entryId) {
+    setHistoryOwnerId(entryId);
+    setHistoryFilter(ALL_DOMAIN_FILTER);
+    setHistoryPicked(null);
+    setLastGroupKey(null);
+  }
   // 부모 목록 통지는 저장 당시 콜백으로 보낸다. 상세 내부 조회·상태는 현재 회사 소유권에서만 적용한다.
   const detailBizno = normalizeBizno(row["15사업자번호"] ?? row["04사업자번호"] ?? row["사업자번호"]);
   const detailOwner = useMemo(() => ({ entryId, bizno: detailBizno, adapter }), [entryId, detailBizno, adapter]);
@@ -2884,8 +2897,10 @@ export default function UnifiedDetailView({
   const currentRows = currentGroup ? rowsOfGroup(detail, currentGroup) : [];
 
   // 통합 히스토리에서 「전체」일 때 기록할 곳 기본값 = 마지막으로 본 분야. 통합 탭·기본정보로 가도 마지막 분야는 남는다.
-  const [lastGroupKey, setLastGroupKey] = useState<string | null>(null);
   if (unifiedOn && currentGroup && currentGroup.key !== lastGroupKey) setLastGroupKey(currentGroup.key);
+  // 「전체」가 눌린 채 분야 탭을 보면 직접 고른 기록할 곳은 지워진다 — 방금 본 분야가 기본이 된다(승인 시안).
+  // 분야 단추가 눌려 있으면 지우지 않고, 기본정보·파일 탭은 분야 탭이 아니라서 둘 다 남는다. 분야 탭을 보는 동안은 히스토리 탭이 안 보인다.
+  if (unifiedOn && currentGroup && historyFilter === ALL_DOMAIN_FILTER && historyPicked !== null) setHistoryPicked(null);
   const contextDomain = historySources === null ? null : pickContextDomain(historySources.built.sources, lastGroupKey, adapter.ownDomain);
 
   // 창을 닫기 직전, 입력 중이던 칸의 포커스를 풀어 그 칸의 자동 저장(포커스가 빠질 때 실행)이
@@ -3258,7 +3273,12 @@ export default function UnifiedDetailView({
                   <UnifiedHistoryTab
                     key={entryId}
                     sources={historySources.built.sources}
-                    initialFilter={historyFilterInit}
+                    initialFilter={historyFilter}
+                    initialPicked={historyPicked}
+                    onViewChange={(view) => {
+                      setHistoryFilter(view.filter);
+                      setHistoryPicked(view.picked);
+                    }}
                     contextDomain={contextDomain}
                     currentUserName={userName}
                     ownSource={unifiedCfg.ownSource ?? "erp"}
