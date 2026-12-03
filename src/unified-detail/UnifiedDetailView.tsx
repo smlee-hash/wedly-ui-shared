@@ -2,9 +2,9 @@
 
 import { basicRecoveryIdentity, matchesBasicRecoveryIdentity, beginRecoveryLifetime, endRecoveryLifetime, flushBasicRefresh, acknowledgeBasicRecovery } from "./lib/basic-recovery";
 
-import { useEffect, useState, useCallback, useRef, useMemo, type DragEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo, type DragEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { type RowData, type UnifiedComment, SectionAdminMenu, DEFAULT_COLUMN_TYPE_OPTIONS, EditableTitle, DraggableFieldsSection, fetchCommonFieldsOverride, refreshCommonFieldsOverride, getCachedCommonOverride, resolveCommonFieldId, type CommonFieldOverride, fetchHiddenBasicColumns, isBasicColumnHidden, subscribeHiddenBasicColumns } from "../index";
+import { type RowData, type UnifiedComment, SectionAdminMenu, DEFAULT_COLUMN_TYPE_OPTIONS, EditableTitle, DraggableFieldsSection, fetchCommonFieldsOverride, refreshCommonFieldsOverride, getCachedCommonOverride, resolveCommonFieldId, type CommonFieldOverride, fetchHiddenBasicColumns, isBasicColumnHidden, subscribeHiddenBasicColumns, timeAgo } from "../index";
 import { type ColumnDef } from "../types/columns";
 import {
   customerKeyFromTaxRow,
@@ -23,6 +23,15 @@ import { DOMAIN_GROUPS, type DomainGroup } from "./lib/domain-config";
 import { getStatusDotClass } from "./lib/status-dot";
 import { normalizeBizno } from "./lib/secstore";
 import { pickHistoryTargetGroup } from "./lib/history-target";
+import { ALL_DOMAIN_FILTER } from "../unified/unified-history";
+import { getAuthUserName } from "./lib/comment-history-adapter";
+import {
+  buildDetailHistorySources,
+  DEFAULT_UNIFIED_SOURCE_BADGE,
+  type DetailHistorySources,
+  type OwnFieldMemory,
+} from "./lib/detail-history-sources";
+import { UnifiedHistoryTab } from "./UnifiedHistoryTab";
 import HistoryPanel, { type HistoryPanelApi } from "./HistoryPanel";
 import { FieldOptionsProvider } from "./field-options-context";
 import SectionHistoryPanel from "./SectionHistoryPanel";
@@ -67,6 +76,12 @@ function extraTopTabValue(key: string): TopTab {
 function extraTopTabKeyOf(tab: TopTab): string | null {
   return tab.startsWith(EXTRA_TOP_TAB_PREFIX) ? tab.slice(EXTRA_TOP_TAB_PREFIX.length) : null;
 }
+// 분야별 히스토리를 하나로 합친 「히스토리」·「파일」 위 탭의 활성 값 — 분야 키·"__basic__"·"__extra__:" 와 겹치지 않게 접두를 붙인다.
+const UNIFIED_TAB_PREFIX = "__unified__:";
+const UNIFIED_HISTORY_TAB = "__unified__:history";
+const UNIFIED_FILES_TAB = "__unified__:files";
+// 합친 탭이 켜지면 분야 안의 히스토리·파일 하위 탭은 숨긴다(같은 내용이 두 곳에 나오지 않게).
+const UNIFIED_HIDDEN_SUB_TABS = ["history", "files"];
 
 /**
  * 이 분야(그룹)에서 숨길 하위 탭 키 — 어댑터 `hiddenSubTabsByGroup` 옵트인.
@@ -1323,6 +1338,15 @@ function NoBiznoNotice() {
     <div className="mb-3 rounded-xl border border-[var(--wedly-gold)]/30 bg-wedly-bg-yellow px-3 py-2 text-[12px] text-wedly-t1">
       이 회사는 사업자번호가 없어 지금은 이 화면에만 저장됩니다. 사업자번호를 입력하면 하이브·일루아에서도 함께 보고 편집할 수 있어요.
     </div>
+  );
+}
+
+// 위 줄에서 앞 묶음(기본정보·히스토리·파일·추가 탭)과 분야 알약을 가르는 구분 표식(사장님 2026-09-02).
+function GroupDividerMark() {
+  return (
+    <span aria-hidden="true" title="분야" className="inline-flex items-center gap-1 ml-1 mr-1 pl-2.5 h-6 border-l border-wedly-bd-blue flex-shrink-0">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" className="text-wedly-accent-ink"><path d="m12 3 9 5-9 5-9-5 9-5z" /><path d="m3 13 9 5 9-5" /></svg>
+    </span>
   );
 }
 
@@ -3889,6 +3913,8 @@ export default function UnifiedDetailView({
   // ★"행이 0건"과 "못 불러왔다"는 다르다 — 못 불러온 상태에서 첫 메모 입력칸이 열리면
   //  거기 저장할 때 새 계약 줄이 생긴다(자료 어긋남). 아래 부품이 이 값을 보고 그 통로를 닫는다.
   const [rowsLoadFailed, setRowsLoadFailed] = useState(false);
+  // 합친 「히스토리」 탭이 처음 그려질 때 눌려 있을 분야 단추 — 목록 말풍선으로 열 때만 바꾼다. 처음엔 「전체」.
+  const [historyFilterInit, setHistoryFilterInit] = useState<string>(ALL_DOMAIN_FILTER);
   const [detailStateOwner, setDetailStateOwner] = useState(detailOwner);
   // 새 회사의 자식이 commit되기 전에 이전 자료·편집 경로를 제거한다. 늦은 effect에만 맡기지 않는다.
   if (detailStateOwner !== detailOwner) {
@@ -3897,8 +3923,25 @@ export default function UnifiedDetailView({
     setLoading(true);
     setError(null);
     setRowsLoadFailed(false);
+    // 다른 회사로 바뀌면 필터도 「전체」로 — 이전 회사에서 눌러 둔 분야가 남지 않게.
+    setHistoryFilterInit(ALL_DOMAIN_FILTER);
   }
-  const [activeTab, setActiveTab] = useState<TopTab>(initialTab ?? "__basic__");
+  // 3분할 내용을 쓰는 상태(넓은 화면 나란히 / 좁은 화면 전환) — 처음 탭을 정하는 데도 쓰려고 앞에서 계산한다.
+  const threePane = layout === "wide" && !isNew;
+  // 「히스토리」·「파일」 합친 위 탭 — 앱이 unifiedHistory 를 주고 새 등록이 아니며,
+  // 좁은 화면(compact)이거나 가운데 고정 조각이 있는 넓은 3칸일 때만 켠다. 꺼지면 아래 합친 탭 코드는 하나도 안 탄다.
+  const unifiedCfg = adapter.components.unifiedHistory;
+  const unifiedOn = Boolean(unifiedCfg) && !isNew && (layout === "compact" || Boolean(threePane && adapter.components.wideCenterPanel));
+  // 처음 탭: initialTab 이 먼저다. 합친 탭이 켜져 있으면 initialWideSide 의 히스토리·파일은 그 탭으로 연다
+  // (기존 wideSide 처럼 목록 말풍선(openOnHistory)이 함께 오면 말풍선이 앞서므로 읽지 않는다).
+  const initialActiveTab: TopTab =
+    initialTab ??
+    (unifiedOn && !openOnHistory && initialWideSide === "history"
+      ? UNIFIED_HISTORY_TAB
+      : unifiedOn && !openOnHistory && initialWideSide === "files"
+        ? UNIFIED_FILES_TAB
+        : "__basic__");
+  const [activeTab, setActiveTab] = useState<TopTab>(initialActiveTab);
   const [subTab, setSubTab] = useState<SubTab>("history");
   const [isAdmin, setIsAdmin] = useState(false);
   // 상단 분야 탭 편집(관리자) — 순서·이름 변경. 하위 탭과 같은 설정 row(detail-tab-config:unified-collab) 공유.
@@ -3944,8 +3987,6 @@ export default function UnifiedDetailView({
   // 2026-09-02 사장님 결정으로 "항상 포커스 모드"를 시도했으나, 같은 날 재검토 후
   // 원래대로(넓은 화면=3분할 동시보기, 좁은 화면만 포커스 모드) 되돌림.
   const narrowSwitch = layout === "wide" && !isNew && !wideViewport;
-  // 3분할 내용을 쓰는 상태(넓은 화면 나란히 / 좁은 화면 전환) — 선언 순서를 위해 여기서 계산.
-  const threePane = layout === "wide" && !isNew;
   // ERP 2분할(2026-09-02 사장님 승인): 넓은 화면 + 업무 현황 레일이 있으면 기본정보를 가운데 탭줄에 합친다.
   // 레일 없는 앱(하이브·일루아)·좁은 화면(포커스 모드)·compact 는 그대로.
   const mergeBasic = threePane && !narrowSwitch && Boolean(adapter.components.wideCenterPanel);
@@ -3955,7 +3996,7 @@ export default function UnifiedDetailView({
     // 펼쳐 열기는 좁은 화면에서만 「업무 현황」 칸으로 시작한다. 넓은 화면은 레일을 펼치는 것으로 충분하고,
     // 여기에도 "side" 를 심으면 「접기」 뒤 창을 좁혔다 넓힐 때 아래 효과가 레일을 다시 연다.
     if (openTrackFirst && !wideViewport) return "side";
-    return (initialTab ?? "__basic__") === "__basic__" ? "basic" : "center";
+    return initialActiveTab === "__basic__" ? "basic" : "center";
   });
   // 지금 업무 현황이 눈에 보이는가(넓은 화면=펼침 / 좁은 화면=그 탭 선택).
   const trackVisible = narrowSwitch ? narrowPane === "side" : trackRailOpen;
@@ -4109,6 +4150,13 @@ export default function UnifiedDetailView({
     if (mountedRef.current && detailOwnerRef.current === detailOwner) loadDetail(true);
     onSaved?.();
   }, [detailOwner, loadDetail, onSaved]);
+  // 합친 히스토리의 분야 연결부에는 바뀌지 않는 함수로 넘긴다 — handleSaved 는 부모 onSaved 가 바뀔 때마다 새로 생겨,
+  // 그대로 넘기면 연결부가 매번 새로 만들어져 목록을 처음부터 다시 읽는다. 최신 handleSaved 는 렌더가 끝난 뒤 ref 에 담는다.
+  const savedRef = useRef(handleSaved);
+  useLayoutEffect(() => {
+    savedRef.current = handleSaved;
+  }, [handleSaved]);
+  const stableSaved = useCallback(() => savedRef.current(), []);
 
   // ── 신규 등록: 입력값(draft) 전체를 한 번에 POST. adapter.api.createEntry 경유(ERP 전용 경로 캡슐화). ──
   // 성공 후 히스토리 임시 메모 등록은 adapter.api.addComment + auth/me(공용) 경유.
@@ -4194,6 +4242,84 @@ export default function UnifiedDetailView({
   // 숨긴 분야를 뺀 실제 노출 목록(편집 모드에서는 숨긴 것도 보여줘 다시 켤 수 있게 함)
   const visibleGroups = useMemo(() => orderedGroups.filter((g) => !topHidden.includes(g.key)), [orderedGroups, topHidden]);
 
+  // ── 합친 「히스토리」 탭 ──
+  // 로그인 사용자 이름 — 켜졌을 때만 묻는다(안 켠 앱은 통신이 하나도 늘지 않는다).
+  const [userName, setUserName] = useState<string | null>(null);
+  useEffect(() => {
+    if (!unifiedOn) return;
+    let cancelled = false;
+    void getAuthUserName().then((name) => {
+      if (!cancelled) setUserName(name);
+    });
+    return () => { cancelled = true; };
+  }, [unifiedOn]);
+
+  // 분야 연결부 목록 — 아래 서명 글자가 바뀔 때만 새로 만든다(렌더 중 서명이 다르면 state 를 바꾸는 파생 상태 방식).
+  // 서명에는 연결부 구성에 쓰이는 값만 넣는다. 분야 히스토리 칸(uc:*:_history)·_comments·_commentCount 는 뺀다 —
+  // 저장할 때마다 상세가 조용히 다시 읽혀 행 객체가 바뀌는데, 그때마다 새로 만들면 목록을 처음부터 다시 읽고 입력 중 상태가 흔들린다.
+  // 행을 못 불러온 동안 만든 연결부가 읽기 전용·실패 상태로 남지 않게 rowsLoadFailed 는 넣는다.
+  // 대상이 막 바뀐 렌더(detailStateOwner 가 아직 옛것)에서는 detail 이 옛 회사 것이라 만들지 않는다.
+  // 상세가 「못 찾음」(loadDomainRows 가 null — 실패 아님)으로 끝나도 불러오기가 끝났으면(!loading) 빈 줄로 만든다.
+  // 전에는 detail 이 있어야만 만들어 그 경우 「히스토리」 탭이 영원히 Spinner 였다. 통합이 꺼진 옛 길은 rowsOfGroup(null)=[] 로 동작한다.
+  let historySig: string | null = null;
+  if (unifiedCfg && unifiedOn && (detail || !loading) && userName !== null && detailStateOwner === detailOwner) {
+    historySig = JSON.stringify([
+      entryId,
+      normalizeBizno(row["15사업자번호"]),
+      isAdmin,
+      userName,
+      rowsLoadFailed,
+      visibleGroups.map((g) => [
+        g.key,
+        g.label,
+        unifiedCfg.readOnlyGroups?.includes(g.key) ?? false,
+        customIdSet.has(g.key),
+        rowsOfGroup(detail, g).map((r) => r.entryId),
+      ]),
+    ]);
+  }
+  // 사업자번호 없는 분야가 방금 저장한 히스토리 칸 값 — 연결부는 저장 뒤 다시 만들지 않으므로 여기에 기억한다.
+  // 열쇠에 entryId 가 들어가 회사가 바뀌어도 섞이지 않으니 비우지 않는다.
+  const ownFieldCacheRef = useRef(new Map<string, OwnFieldMemory>());
+  // 업체(entryId)별로 마지막에 받은 행. 사업자번호 없는 분야의 연결부는 저장마다 다시 만들지 않으므로(위 서명), 만들 때 받은 행이 아니라
+  // 이 값으로 지금 행을 읽는다 — 상위 화면이 다른 직원의 메모가 든 새 행을 넘겨도 그 메모를 지우지 않게.
+  // 업체별로 담아 다른 업체로 넘어간 뒤에도 옛 연결부가 자기 업체의 마지막 행을 읽는다.
+  // 아래 연결부를 만드는 같은 렌더에서도 새 행을 보도록 렌더 중에 담는다(위 detailOwnerRef 와 같은 방식).
+  const latestRowByIdRef = useRef(new Map<string, typeof row>());
+  if (entryId) latestRowByIdRef.current.set(entryId, row);
+  const [historyBuilt, setHistoryBuilt] = useState<{ sig: string; value: DetailHistorySources } | null>(null);
+  if (historySig === null) {
+    // 꺼졌거나 상세·이름이 아직 없다 — 옛 연결부를 비워, 다시 준비되면 새로 만든다(대상·어댑터가 바뀐 경우 포함).
+    if (historyBuilt !== null) setHistoryBuilt(null);
+  } else if (historyBuilt?.sig !== historySig && unifiedCfg && (detail || !loading) && userName !== null) {
+    // 위 서명 조건과 같다 — 타입이 좁혀지도록 다시 적었다.
+    // 만들 때의 업체·행 — 연결부가 읽는 「지금 행」은 이 업체의 마지막 행이다.
+    const builtEntryId = entryId;
+    const builtRow = row;
+    setHistoryBuilt({
+      sig: historySig,
+      value: buildDetailHistorySources({
+        groups: visibleGroups,
+        customIds: customIdSet,
+        rowsOf: (g) => rowsOfGroup(detail, g),
+        allRows: detail && Array.isArray(detail.domainRows) ? detail.domainRows : [],
+        primaryRow: row as Record<string, unknown>,
+        getPrimaryRow: () =>
+          ((builtEntryId ? latestRowByIdRef.current.get(builtEntryId) : undefined) ?? builtRow) as Record<string, unknown>,
+        entryId,
+        isAdmin,
+        currentUserName: userName,
+        onSaved: stableSaved,
+        adapter,
+        historyApi,
+        config: unifiedCfg,
+        rowsLoadFailed,
+        ownFieldCache: ownFieldCacheRef.current,
+      }),
+    });
+  }
+  const unifiedSources = historySig !== null && historyBuilt?.sig === historySig ? historyBuilt.value : null;
+
   // 목록 말풍선(히스토리) 클릭으로 열렸으면(openOnHistory) — detail 로드 후 1회:
   //  선호 분야(historyPreferredGroup, ERP=경정청구·일루아=정부지원금)에 히스토리가 있으면 그 분야,
   //  없으면 "히스토리가 있는 첫 분야"로 이동(요청 3). 어디에도 히스토리가 없으면 "데이터 있는 첫 분야"로 폴백(회귀 방지).
@@ -4207,19 +4333,34 @@ export default function UnifiedDetailView({
       const g = byKey.get(key);
       if (!g) return false;
       // 분야에 히스토리(엔티티 댓글)가 있는지 — 그 분야 도메인 행들의 _commentCount 합으로 판정.
-      return rowsOfGroup(detail, g).some((r) => Number((r as Record<string, unknown>)._commentCount) > 0);
+      // 서버는 댓글 수를 행 값(row) 안에 싣는다(ERP customer-360-fast). 바깥을 읽으면 늘 「없음」이라 우선 분야가 무시됐다.
+      // 댓글 수를 행 바깥에 싣는 앱도 있어 row 에 없으면 행 바깥 값을 읽는다.
+      return rowsOfGroup(detail, g).some(
+        (r) => Number(r.row?._commentCount ?? Reflect.get(r, "_commentCount")) > 0,
+      );
     };
     const target =
       pickHistoryTargetGroup(orderedKeys, groupHasHistory, historyPreferredGroup) ??
       visibleGroups.find((g) => rowsOfGroup(detail, g).length > 0)?.key ??
       null;
+    if (unifiedOn) {
+      // 합친 탭이 켜져 있으면 분야 탭 대신 「히스토리」 탭을 연다. 분야에 행이 하나도 없어도 연다(필터는 「전체」).
+      // 목표가 이 앱의 히스토리 분야(사용자 정의 분야가 아닌 것)면 그 분야 단추를 눌러 둔다.
+      // 연결부가 아직 없어도 정할 수 있게 연결부가 아니라 분야 목록으로 가린다 — 모르는 키는 탭이 「전체」로 본다.
+      const isHistoryKey = target !== null && visibleGroups.some((g) => g.key === target && !customIdSet.has(g.key));
+      setActiveTab(UNIFIED_HISTORY_TAB);
+      setHistoryFilterInit(isHistoryKey && target ? target : ALL_DOMAIN_FILTER);
+      setNarrowPane(threePane && adapter.components.wideCenterPanel ? "center" : "side");
+      didInitHistoryRef.current = true;
+      return;
+    }
     if (target) {
       setActiveTab(target);
       setSubTab("history");
       setNarrowPane(threePane && adapter.components.wideCenterPanel ? "center" : "side");
       didInitHistoryRef.current = true;
     }
-  }, [openOnHistory, detail, visibleGroups, historyPreferredGroup, threePane, adapter]);
+  }, [openOnHistory, detail, visibleGroups, historyPreferredGroup, threePane, adapter, unifiedOn, customIdSet]);
 
   // wide 에서는 기본정보가 왼쪽 고정이라 가운데 탭이 __basic__ 이면 첫 분야로 옮긴다. compact 영향 0.
   useEffect(() => {
@@ -4235,6 +4376,12 @@ export default function UnifiedDetailView({
     if (key === null || extraTopTabs.some((t) => t.key === key)) return;
     setActiveTab(threePane && !mergeBasic ? (visibleGroups[0]?.key ?? "__basic__") : "__basic__");
   }, [activeTab, extraTopTabs, threePane, mergeBasic, visibleGroups]);
+
+  // 합친 「히스토리」·「파일」 탭이 켜진 채 그 탭이 사라지면(어댑터가 바뀜 등) 분야 탭처럼 다뤄져 빈 화면이 된다 — 추가 탭과 같은 규칙으로 되돌린다.
+  useEffect(() => {
+    if (unifiedOn || !activeTab.startsWith(UNIFIED_TAB_PREFIX)) return;
+    setActiveTab(threePane && !mergeBasic ? (visibleGroups[0]?.key ?? "__basic__") : "__basic__");
+  }, [unifiedOn, activeTab, threePane, mergeBasic, visibleGroups]);
 
   const headerChips = useMemo(() => {
     if (!headerChipKeys || headerChipKeys.length === 0) return [] as Array<{ key: string; text: string }>;
@@ -4303,6 +4450,51 @@ export default function UnifiedDetailView({
   // 현재 그룹 탭에 해당하는 도메인 행들
   const currentGroup = orderedGroups.find((g) => g.key === activeTab) ?? null;
   const currentRows = currentGroup ? rowsOfGroup(detail, currentGroup) : [];
+
+  // 마지막으로 본 분야 — 합친 히스토리 「전체」에서 새 글을 쓸 곳의 기본값이 된다.
+  // 렌더 중 달라졌으면 바로 맞춘다(파생 상태). 합친 탭·기본정보·추가 탭으로 가도 남는다.
+  const [lastGroupKey, setLastGroupKey] = useState<string | null>(null);
+  if (unifiedOn && currentGroup && currentGroup.key !== lastGroupKey) setLastGroupKey(currentGroup.key);
+  // 기록할 곳 기본값: 마지막으로 본 분야 → 목록 말풍선의 우선 분야 → 쓸 수 있는 첫 분야 → 없음. 연결부에 있는 분야만 쓴다.
+  const historySourceKeys = unifiedSources ? unifiedSources.sources.map((s) => s.key) : [];
+  const contextDomain =
+    lastGroupKey !== null && historySourceKeys.includes(lastGroupKey)
+      ? lastGroupKey
+      : historyPreferredGroup !== undefined && historySourceKeys.includes(historyPreferredGroup)
+        ? historyPreferredGroup
+        : (unifiedSources?.sources.find((s) => s.writable)?.key ?? null);
+  // 합친 「히스토리」 탭 본문 — 그 탭을 보는 동안만 만든다. 넓은 화면·좁은 화면이 같이 쓴다.
+  const unifiedHistoryBody =
+    unifiedOn && unifiedCfg && activeTab === UNIFIED_HISTORY_TAB ? (
+      unifiedSources && userName !== null ? (
+        <>
+          {/* 사업자번호가 없어 이 화면(행 칸)에만 저장하는 분야가 있으면 한 번만 알린다. */}
+          {unifiedSources.ownFieldKeys.length > 0 && (
+            <div className="px-4 pt-3">
+              <NoBiznoNotice />
+            </div>
+          )}
+          <UnifiedHistoryTab
+            key={entryId}
+            sources={unifiedSources.sources}
+            initialFilter={historyFilterInit}
+            contextDomain={contextDomain}
+            currentUserName={userName}
+            ownSource={unifiedCfg.ownSource ?? "erp"}
+            isAdmin={isAdmin}
+            timeFormatter={timeAgo}
+            pollingIntervalMs={5000}
+            enableImagePaste
+            sourceBadge={unifiedCfg.sourceBadge ?? DEFAULT_UNIFIED_SOURCE_BADGE}
+            foreignWriteHint={unifiedCfg.foreignWriteHint}
+            draftId={entryId}
+          />
+        </>
+      ) : error ? null : (
+        // 연결부는 상세와 사용자 이름이 다 와야 만든다. 상세를 못 읽었으면 오류 안내가 이미 떠 있으니 빈 칸으로 둔다.
+        <Spinner />
+      )
+    ) : null;
   // 이 그룹의 본 패널(차수 카드 등)을 오른쪽 「정보」 칸으로 옮기는가 — 어댑터 옵트인(wide 전용).
   // 가운데 고정 조각 — 어느 분야 탭을 골라도 가운데는 이 한 벌만 그린다(2026-08-23 사장님 지시).
   // 미지정 앱(하이브·일루아)·compact 는 이 값이 없어 기존 동작 그대로.
@@ -4527,12 +4719,15 @@ export default function UnifiedDetailView({
   }
 
   if (wideActive || narrowSwitch) {
+    // 합친 탭이 켜지면 오른쪽 칸은 늘 「정보」다(이때는 모든 분야가 정보·사용자 정의 칸으로 간다). 히스토리·파일은 위 줄 알약이 맡는다.
+    // setWideSide 를 부르는 곳은 그대로 두고, 그리는 쪽에서만 이 값을 읽는다.
+    const sideView: "info" | "history" | "files" = unifiedOn ? "info" : wideSide;
     // 오른쪽 줄 단추 — 두 줄로 쪼개지지 않게 whitespace-nowrap·shrink-0(2026-08-24 사장님 지적).
     const sideBtn = (key: "info" | "history" | "files", label: string) => (
       <button
         type="button"
         onClick={() => setWideSide(key)}
-        className={wideSide === key
+        className={sideView === key
           ? "bg-wedly-bg-blue text-wedly-accent-ink font-semibold rounded-lg px-2 py-1.5 text-[12px] whitespace-nowrap flex-shrink-0"
           : "text-wedly-t2 hover:bg-wedly-bg-gray rounded-lg px-2 py-1.5 text-[12px] whitespace-nowrap flex-shrink-0"}
       >
@@ -4553,6 +4748,24 @@ export default function UnifiedDetailView({
         {tab.label}
       </button>
     ));
+    // 「히스토리」·「파일」 알약 — 추가 탭 단추와 같은 모양. 합친 탭이 꺼져 있으면 null 이라 아무것도 안 그린다.
+    // 관리자 「탭 편집」 모드에서도 이 두 알약은 편집 대상이 아니라 그대로 있다(분야 알약 목록 밖).
+    const unifiedTabButtons = unifiedOn
+      ? ([["history", "히스토리", UNIFIED_HISTORY_TAB], ["files", "파일", UNIFIED_FILES_TAB]] as const).map(([id, label, tab]) => (
+          <button
+            key={`unified-${id}`}
+            type="button"
+            data-unified-tab={id}
+            // 추가 탭과 같은 규칙으로 narrowPane 을 맞춘다 — 좁은 화면 전환에서도 이 탭 줄이 있는 칸이 보이게.
+            onClick={() => { setActiveTab(tab); setNarrowPane(threePane && adapter.components.wideCenterPanel ? "center" : "side"); }}
+            className={`${mergeBasic ? "px-2.5" : "px-3"} py-1.5 rounded-full text-[14px] sm:text-[13px] font-semibold whitespace-nowrap transition-colors inline-flex items-center gap-1.5 flex-shrink-0 ${
+              activeTab === tab ? "bg-wedly-bg-blue text-wedly-accent-ink" : "text-wedly-t2 hover:bg-wedly-bg-gray hover:text-wedly-t2"
+            }`}
+          >
+            {label}
+          </button>
+        ))
+      : null;
     // 지금 켜진 추가 탭(없으면 undefined) — 켜졌을 때만 내용을 그려 누를 때만 자료를 부르게 한다.
     const activeExtraTab = extraTopTabs.find((tab) => extraTopTabValue(tab.key) === activeTab);
     // ERP 만 가운데 고정 조각을 넣는다. 없으면 지금 3분할 그대로(하이브·일루아 한 픽셀도 안 바뀜).
@@ -4715,14 +4928,16 @@ export default function UnifiedDetailView({
                         </svg>
                         기본정보
                       </button>
+                      {unifiedTabButtons}
                       {extraTopTabButtons}
-                      {/* 기본정보와 분야 탭이 다른 묶음임을 보이는 구분 표식(사장님 2026-09-02) */}
-                      <span aria-hidden="true" title="분야" className="inline-flex items-center gap-1 ml-1 mr-1 pl-2.5 h-6 border-l border-wedly-bd-blue flex-shrink-0">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" className="text-wedly-accent-ink"><path d="m12 3 9 5-9 5-9-5 9-5z" /><path d="m3 13 9 5 9-5" /></svg>
-                      </span>
+                      {/* 기본정보와 분야 탭이 다른 묶음임을 보이는 구분 표식 */}
+                      <GroupDividerMark />
                     </>
                   )}
+                  {/* 합친 탭이 켜지면 줄 맨 앞(분야 알약 앞)에 히스토리·파일, 이어서 추가 탭, 구분 표식. 꺼져 있으면 지금처럼 추가 탭만. */}
+                  {!mergeBasic && unifiedTabButtons}
                   {!mergeBasic && extraTopTabButtons}
+                  {!mergeBasic && unifiedOn && <GroupDividerMark />}
                   {(isAdmin && topTabEditMode ? orderedGroups : visibleGroups).map((group, gi) => {
                     const rows = rowsOfGroup(detail, group);
                     const status = firstNonEmpty(rows, (r) => r.status ?? null);
@@ -4808,6 +5023,12 @@ export default function UnifiedDetailView({
                 <div className="flex-1 min-h-0 overflow-y-auto">
                   {basicInfoPanel}
                 </div>
+              ) : unifiedOn && activeTab === UNIFIED_HISTORY_TAB ? (
+                <div className="flex-1 min-h-0 overflow-y-auto">
+                  {unifiedHistoryBody}
+                </div>
+              ) : unifiedOn && activeTab === UNIFIED_FILES_TAB ? (
+                <WideFilesPane row={row} detail={detail} entryId={entryId} adapter={adapter} onSaved={handleSaved} />
               ) : activeExtraTab ? (
                 <div className="flex-1 min-h-0 overflow-y-auto">
                   {/* key 에 업체(entryId)를 함께 — 다른 업체로 바뀌면 새로 그려 옛 업체 자료가 남지 않게. */}
@@ -4822,7 +5043,7 @@ export default function UnifiedDetailView({
                 <>
               {/* 오른쪽 한 줄 — 히스토리 · 그 분야 세부 탭들 · 파일(원래 상세창 순서 그대로). */}
               <div className="p-2 border-b border-wedly-bd/60 flex-shrink-0 flex items-center gap-1 overflow-x-auto">
-                {sideBtn("history", "히스토리")}
+                {!unifiedOn && sideBtn("history", "히스토리")}
                 {customOnRight && currentGroup && sideBtn("info", currentGroup.label)}
                 {infoOnRight &&
                   rightSubTabs.map(({ key, label }) => (
@@ -4834,7 +5055,7 @@ export default function UnifiedDetailView({
                         setSubTab(key as SubTab);
                       }}
                       className={
-                        wideSide === "info" && subTab === key
+                        sideView === "info" && subTab === key
                           ? "bg-wedly-bg-blue text-wedly-accent-ink font-semibold rounded-lg px-2 py-1.5 text-[12px] whitespace-nowrap flex-shrink-0"
                           : "text-wedly-t2 hover:bg-wedly-bg-gray rounded-lg px-2 py-1.5 text-[12px] whitespace-nowrap flex-shrink-0"
                       }
@@ -4842,10 +5063,10 @@ export default function UnifiedDetailView({
                       {label}
                     </button>
                   ))}
-                {sideBtn("files", "파일")}
+                {!unifiedOn && sideBtn("files", "파일")}
               </div>
               {customOnRight && currentGroup && (
-                <div className={wideSide === "info" ? "flex-1 min-h-0 overflow-y-auto" : "hidden"}>
+                <div className={sideView === "info" ? "flex-1 min-h-0 overflow-y-auto" : "hidden"}>
                   <CustomDomainPanel
                     key={currentGroup.key}
                     domainId={currentGroup.key}
@@ -4862,7 +5083,7 @@ export default function UnifiedDetailView({
                 </div>
               )}
               {infoOnRight && currentGroup && (
-                <div className={wideSide === "info" ? "flex-1 min-h-0 overflow-y-auto" : "hidden"}>
+                <div className={sideView === "info" ? "flex-1 min-h-0 overflow-y-auto" : "hidden"}>
                   {loading ? (
                     <Spinner />
                   ) : (
@@ -4893,7 +5114,7 @@ export default function UnifiedDetailView({
                   )}
                 </div>
               )}
-              {wideSide === "info" && (infoOnRight || customOnRight) ? null : wideSide === "history" || wideSide === "info" ? (
+              {sideView === "info" && (infoOnRight || customOnRight) ? null : sideView === "history" || sideView === "info" ? (
                 (() => {
                   // 커스텀 패널 그룹은 앱이 준 오른쪽 히스토리 조각이 있으면 그것을 그린다
                   // (같은 저장소의 기록이 오른쪽으로 이사 — 2026-08-23 사장님 지시). 없으면 기존 안내문.
@@ -5134,6 +5355,28 @@ export default function UnifiedDetailView({
               기본정보
             </button>
 
+            {/* 합친 「히스토리」·「파일」 탭 — 앱이 unifiedHistory 를 줬을 때만. 기본정보처럼 편집 대상이 아니다. */}
+            {unifiedOn && (
+              <>
+                {([["history", "히스토리", UNIFIED_HISTORY_TAB], ["files", "파일", UNIFIED_FILES_TAB]] as const).map(([id, label, tab]) => (
+                  <button
+                    key={`unified-${id}`}
+                    type="button"
+                    data-unified-tab={id}
+                    onClick={() => { setActiveTab(tab); setNarrowPane(threePane && adapter.components.wideCenterPanel ? "center" : "side"); }}
+                    className={`px-3 py-1.5 rounded-full text-[14px] sm:text-[13px] font-semibold whitespace-nowrap transition-colors flex-shrink-0 ${
+                      activeTab === tab
+                        ? "bg-wedly-bg-blue text-wedly-accent-ink"
+                        : "text-wedly-t2 hover:bg-wedly-bg-gray hover:text-wedly-t2"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+                <GroupDividerMark />
+              </>
+            )}
+
             {/* 분야 그룹 탭 — 저장된 순서·이름 반영. 관리자 편집 모드면 순서(◀▶)·이름 변경. */}
             {(isAdmin && topTabEditMode ? orderedGroups : visibleGroups).map((group, gi) => {
               const rows = rowsOfGroup(detail, group);
@@ -5252,6 +5495,16 @@ export default function UnifiedDetailView({
             />
           )}
 
+          {/* 합친 「히스토리」·「파일」 탭 — 오류가 있으면 위의 오류 안내만 보인다(기본정보 탭과 같은 규칙). */}
+          {!error && unifiedOn && activeTab === UNIFIED_HISTORY_TAB && (
+            <div className="flex flex-col h-full">{unifiedHistoryBody}</div>
+          )}
+          {!error && unifiedOn && activeTab === UNIFIED_FILES_TAB && (
+            <div className="flex flex-col h-full">
+              <WideFilesPane row={row} detail={detail} entryId={entryId} adapter={adapter} onSaved={handleSaved} />
+            </div>
+          )}
+
           {/* 새 분야 탭(관리자가 만든 분야) — 칸 추가·값 입력 패널. 분야 데이터 로딩과 무관하게 바로 표시. */}
           {!error && activeTab !== "__basic__" && customIdSet.has(activeTab) && currentGroup && (
             <div className="flex flex-col h-full">
@@ -5271,8 +5524,8 @@ export default function UnifiedDetailView({
             </div>
           )}
 
-          {/* 기존 분야 그룹 탭 */}
-          {!error && activeTab !== "__basic__" && !customIdSet.has(activeTab) && (
+          {/* 기존 분야 그룹 탭 — 합친 탭(__unified__:)을 볼 때는 그리지 않는다(Spinner 가 겹쳐 뜨지 않게). */}
+          {!error && activeTab !== "__basic__" && !customIdSet.has(activeTab) && !activeTab.startsWith(UNIFIED_TAB_PREFIX) && (
             <>
               {loading && <Spinner />}
               {!loading && currentGroup && (
@@ -5296,9 +5549,11 @@ export default function UnifiedDetailView({
                     ownTieredFieldsPath={adapter.ownTieredFieldsPath}
                     sectionSettlementBase={adapter.sectionSettlementBase}
                     adapter={adapter}
-                    // 그룹 숨김이 있을 때만 넘긴다 — 비면 prop 자체를 안 넘겨 기존 렌더를 그대로 둔다
-                    // (hiddenSubTabs 미전달이면 하위 패널이 폴백을 안 거는 설계).
-                    {...(groupHidden.length > 0 ? { hiddenSubTabs: groupHidden } : {})}
+                    // 합친 탭이 켜지면 분야 안의 히스토리·파일 하위 탭은 숨기고, 어댑터가 이 분야에서 숨기라고 한 하위 탭(hiddenSubTabsByGroup)도 함께 숨긴다.
+                    // 둘 다 없으면 지금처럼 속성을 넘기지 않는다(hiddenSubTabs 미전달이면 하위 패널이 폴백을 안 거는 설계).
+                    {...(unifiedOn || groupHidden.length > 0
+                      ? { hiddenSubTabs: [...(unifiedOn ? UNIFIED_HIDDEN_SUB_TABS : []), ...groupHidden] }
+                      : {})}
                   />
                 </div>
               )}

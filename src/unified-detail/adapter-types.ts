@@ -8,6 +8,8 @@ import type { ColumnDef } from "../types/columns";
 import type { UnifiedComment } from "../unified/history-core";
 import type { SelectDropdownColorFamily } from "@wedly/detail-modal-shared";
 import type { ReportRegenStatus } from "./ReportRegenerateControl";
+import type { DomainGroup } from "./lib/domain-config";
+import type { UnifiedHistoryTabSource } from "./UnifiedHistoryTab";
 
 // ── FileFieldDef — 파일 탭 칸 정의 (erp-files-adapter.ts 에서 원본 가져와 로컬 정의) ──
 // 원본: src/app/(erp)/_shared/erp-files-adapter.ts
@@ -335,6 +337,46 @@ export interface ExtraTopTab {
   Component: React.ComponentType<ExtraTopTabProps>;
 }
 
+/** 앱이 주는 분야 연결부 — 키·이름은 상세창이 분야 묶음에서 채운다. */
+export type UnifiedHistorySourceSpec = Omit<UnifiedHistoryTabSource, "key" | "label">;
+
+/** 앱의 연결부 함수가 받는 분야 정보. */
+export type UnifiedHistoryGroupContext = {
+  /** 이 분야 묶음(키·이름·영역) */
+  group: DomainGroup;
+  /** 이 묶음의 행(데이터 있는 것만, 영역 순서) */
+  rows: DomainRowLite[];
+  /** 이 회사의 모든 분야 행 */
+  allRows: DomainRowLite[];
+  /** 상세창 기준 행 */
+  primaryRow: Record<string, unknown>;
+  /** 쓰는 순간의 지금 행 — 연결부는 다시 안 만들어져 primaryRow 는 만들 때 값이다. */
+  getPrimaryRow?: () => Record<string, unknown>;
+  /** 기준 행 id */
+  entryId: string;
+  isAdmin: boolean;
+  currentUserName: string;
+  /** 저장 뒤 상세 다시 읽기 */
+  onSaved: () => void;
+  adapter: UnifiedDetailAdapter;
+  /** 상세창이 분야 행을 못 불러왔으면 참 — 앱 연결부가 엉뚱한 곳에 쓰지 않게 막는 데 쓴다 */
+  rowsLoadFailed: boolean;
+};
+
+/** 「히스토리」 탭 하나로 합칠 때 앱이 바꿔 끼우는 설정. */
+export type UnifiedHistoryConfig = {
+  /** 분야 묶음 키별로 연결부를 바꿔 끼운다. null 을 돌려주면 그 분야는 통합 히스토리에서 뺀다. */
+  sources?: Record<string, (ctx: UnifiedHistoryGroupContext) => UnifiedHistorySourceSpec | null>;
+  /** 이 앱에서는 보기만 하는 분야 묶음 키 — 연결부의 writable 을 거짓으로 덮는다. */
+  readOnlyGroups?: string[];
+  /** 새 글의 출처 값. 기본 "erp". */
+  ownSource?: string;
+  /** 다른 앱 글 딱지. 기본 { label: "HIVE", isForeign: (s) => s === "hive" }. */
+  sourceBadge?: { label: string; isForeign: (source?: string) => boolean };
+  /** 쓸 수 없는 분야 단추를 볼 때 안내(UnifiedHistoryTab 의 foreignWriteHint 와 같은 꼴). */
+  foreignWriteHint?: (filterDomain: string, composeDomain: string) => React.ReactNode;
+};
+
 export interface UnifiedDetailAdapter {
   appName: "ERP" | "HIVE" | "ILLUA";
   ownDomain: string;    // ERP: "tax-amendment"
@@ -412,6 +454,8 @@ export interface UnifiedDetailAdapter {
     /** 넓은 3칸 화면(layout="wide", 신규 아님)의 위쪽 탭 줄에만 붙는 앱별 탭 — 탭을 눌렀을 때만 내용을 그린다.
      *  미지정이면 아무것도 안 바뀐다(하이브·일루아 불변). compact·신규 등록 화면에는 붙지 않는다. */
     extraTopTabs?: ExtraTopTab[];
+    /** 분야별 히스토리를 「히스토리」 탭 하나로 합친다(NO.847). 미지정이면 기존 분야별 히스토리 그대로(일루아 불변). */
+    unifiedHistory?: UnifiedHistoryConfig;
   };
 
   /** 자기 도메인(경정청구) 파일 탭 칸 정의 목록 */
