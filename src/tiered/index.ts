@@ -299,10 +299,11 @@ export function getManagedTierValue(tier: TierData, fieldKey: string): number | 
 
 // ── 정산 기준표 계산 기록(정확히 하나 방식) ──
 // 서버가 저장 때 칸마다 남기는 결과 기록. 목록·카드가 다시 계산하지 않고 그대로 읽는다. 계산 입력이 아니다(엔진은 읽지 않음).
-//   _fs_<칸키>  = 계산한 때(글자)   _fsr_<칸키> = 비운 이유(글자)   _fsb_<칸키> = 적용한 기준표 줄(글자, 예: "정부지원금 13번 행")
+//   _fs_<칸키>  = 계산한 때(글자)   _fsr_<칸키> = 비운 이유(글자)   _fsb_<칸키> = 적용한 기준표 줄(글자, 예: "정부지원금 13번 행")   _fsk_<칸키> = 기존 값 유지 사유(글자)
 export const TIER_FEE_STAMP_PREFIX = "_fs_";
 export const TIER_FEE_REASON_PREFIX = "_fsr_";
 export const TIER_FEE_BASIS_PREFIX = "_fsb_";
+export const TIER_FEE_KEPT_PREFIX = "_fsk_";
 
 /** conditionValues 에 이 키를 true 로 넣으면 정확히 하나 방식이 저장된 계산 기록을 무시하고 다시 계산한다(서버 전용). */
 export const FEE_LIVE_KEY = "__fsLive";
@@ -389,9 +390,14 @@ export function parseTiers(raw: unknown, fields: FieldDef[]): TierData[] {
         const num = typeof ov === "number" ? ov : typeof ov === "string" && ov !== "" ? Number(ov) : NaN;
         if (Number.isFinite(num)) tier[k] = num;
       }
-    // 정산 기준표 계산 기록(_fs_*·_fsr_*·_fsb_*) 보존 — 글자 값만. 정의가 아직 안 와도 접두사로 지킨다(_ovr_ 와 같은 이유).
+    // 정산 기준표 계산 기록(_fs_*·_fsr_*·_fsb_*·_fsk_*) 보존 — 글자 값만. 정의가 아직 안 와도 접두사로 지킨다(_ovr_ 와 같은 이유).
     for (const key of Object.keys(item)) {
-      if (!key.startsWith(TIER_FEE_STAMP_PREFIX) && !key.startsWith(TIER_FEE_REASON_PREFIX) && !key.startsWith(TIER_FEE_BASIS_PREFIX)) continue;
+      if (
+        !key.startsWith(TIER_FEE_STAMP_PREFIX) &&
+        !key.startsWith(TIER_FEE_REASON_PREFIX) &&
+        !key.startsWith(TIER_FEE_BASIS_PREFIX) &&
+        !key.startsWith(TIER_FEE_KEPT_PREFIX)
+      ) continue;
       const v = item[key];
       if (typeof v !== "string" || !v) continue;
       tier[key] = v;
