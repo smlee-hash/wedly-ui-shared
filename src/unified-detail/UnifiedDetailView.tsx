@@ -83,6 +83,29 @@ const UNIFIED_FILES_TAB = "__unified__:files";
 // 합친 탭이 켜지면 분야 안의 히스토리·파일 하위 탭은 숨긴다(같은 내용이 두 곳에 나오지 않게).
 const UNIFIED_HIDDEN_SUB_TABS = ["history", "files"];
 
+/**
+ * 이 분야(그룹)에서 숨길 하위 탭 키 — 어댑터 `hiddenSubTabsByGroup` 옵트인.
+ * 미지정·빈 값·목록에 없는 분야면 [] (아무것도 안 바뀐다). 숨김은 탭 단추만 가리며 값은 지우지 않는다.
+ */
+export function groupHiddenSubTabs(
+  adapter: Pick<UnifiedDetailAdapter, "hiddenSubTabsByGroup">,
+  groupKey: string | null | undefined,
+): string[] {
+  if (!groupKey) return [];
+  const hidden = adapter.hiddenSubTabsByGroup?.[groupKey];
+  return hidden && hidden.length > 0 ? [...hidden] : [];
+}
+
+/**
+ * 3분할 오른쪽 줄 하위 탭 목록에서 숨길 키를 뺀다. 숨길 것이 없으면 받은 목록 그대로(같은 참조)를 돌려준다.
+ */
+export function filterRightSubTabs<T extends { key: string }>(
+  tabs: ReadonlyArray<T>,
+  hidden: ReadonlyArray<string>,
+): ReadonlyArray<T> {
+  return hidden.length > 0 ? tabs.filter((t) => !hidden.includes(t.key)) : tabs;
+}
+
 // saveOwnField 콜백 타입 — 내부 컴포넌트들이 공유
 type SaveOwnFieldFn = UnifiedDetailApi["saveOwnField"];
 
@@ -4496,7 +4519,10 @@ export default function UnifiedDetailView({
   // 미지정 앱(하이브·일루아)·compact 는 이 값이 없어 기존 동작 그대로.
   // 좁은 화면 전환 방식에서도 같은 배치를 쓴다 — 「업무 현황」 칸에 업무 현황이 나와야 한다.
   // 오른쪽 줄에 직접 그릴 세부 탭 — 경정청구(자기 분야)는 계약·환불·미팅, 그 외 분야는 정산까지.
-  const rightSubTabs =
+  // 어댑터가 이 분야에서 숨기라고 한 하위 탭(hiddenSubTabsByGroup) — 단추만 가리고 값은 지우지 않는다.
+  // 미지정이면 빈 목록이라 아래 거름이 같은 목록을 그대로 돌려준다(하이브·일루아 불변).
+  const groupHidden = groupHiddenSubTabs(adapter, currentGroup?.key);
+  const rightSubTabsAll =
     currentGroup?.key === adapter.ownDomain
       ? ([
           { key: "contract", label: "계약정보" },
@@ -4509,6 +4535,7 @@ export default function UnifiedDetailView({
           { key: "refund", label: "환불정보" },
           { key: "meetings", label: "미팅정보" },
         ] as const);
+  const rightSubTabs = filterRightSubTabs(rightSubTabsAll, groupHidden);
   const WideCenterPanel = threePane ? adapter.components.wideCenterPanel : undefined;
   const TrackRailBadge = adapter.components.trackRailBadge;
   // 직접 만든 분야 — 고정 조각이 가운데를 차지하면 이 조각도 오른쪽으로 옮겨야 한다.
@@ -4543,8 +4570,10 @@ export default function UnifiedDetailView({
     if (sideIntentRef.current?.usedSig !== undefined && sideIntentRef.current.usedSig !== sig) sideIntentRef.current = null;
     if (infoOnRight || customOnRight) {
       // 「정보」를 켜면서 세부 탭이 그 줄에 없는 값(history)으로 남으면 어느 단추도 안 켜진다.
+      // 폴백은 거른 목록의 첫 탭 — 「계약정보」를 숨긴 분야(고용지원금 등)는 「정산정보」로 열린다. 목록이 비면 예전 값("contract").
       if (infoOnRight) {
-        setSubTab((cur) => (rightSubTabs.some((t) => t.key === cur) ? cur : ("contract" as SubTab)));
+        const fallbackSubTab = (rightSubTabs[0]?.key ?? "contract") as SubTab;
+        setSubTab((cur) => (rightSubTabs.some((t) => t.key === cur) ? cur : fallbackSubTab));
       }
       if (sideIntentRef.current) {
         sideIntentRef.current.usedSig = sig;
@@ -4863,7 +4892,7 @@ export default function UnifiedDetailView({
                               ownTieredFieldsPath={adapter.ownTieredFieldsPath}
                               sectionSettlementBase={adapter.sectionSettlementBase}
                               adapter={adapter}
-                              hiddenSubTabs={["history", "files"]}
+                              hiddenSubTabs={["history", "files", ...groupHidden]}
                             />
                           );
                         })()}
@@ -5097,7 +5126,7 @@ export default function UnifiedDetailView({
                       ownTieredFieldsPath={adapter.ownTieredFieldsPath}
                       sectionSettlementBase={adapter.sectionSettlementBase}
                       adapter={adapter}
-                      hiddenSubTabs={["history", "files"]}
+                      hiddenSubTabs={["history", "files", ...groupHidden]}
                       hideSubTabBar
                       omitHeader
                     />
@@ -5539,8 +5568,11 @@ export default function UnifiedDetailView({
                     ownTieredFieldsPath={adapter.ownTieredFieldsPath}
                     sectionSettlementBase={adapter.sectionSettlementBase}
                     adapter={adapter}
-                    // 합친 탭이 켜지면 분야 안의 히스토리·파일 하위 탭은 숨긴다. 꺼져 있으면 지금처럼 속성을 넘기지 않는다.
-                    {...(unifiedOn ? { hiddenSubTabs: UNIFIED_HIDDEN_SUB_TABS } : {})}
+                    // 합친 탭이 켜지면 분야 안의 히스토리·파일 하위 탭은 숨기고, 어댑터가 이 분야에서 숨기라고 한 하위 탭(hiddenSubTabsByGroup)도 함께 숨긴다.
+                    // 둘 다 없으면 지금처럼 속성을 넘기지 않는다(hiddenSubTabs 미전달이면 하위 패널이 폴백을 안 거는 설계).
+                    {...(unifiedOn || groupHidden.length > 0
+                      ? { hiddenSubTabs: [...(unifiedOn ? UNIFIED_HIDDEN_SUB_TABS : []), ...groupHidden] }
+                      : {})}
                   />
                 </div>
               )}
