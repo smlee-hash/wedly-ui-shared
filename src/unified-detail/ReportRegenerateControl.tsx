@@ -76,18 +76,35 @@ function logLine(log: ReportRegenStatus["logs"][number]): string {
 
 type Result = { kind: "success" } | { kind: "failed"; reason: string | null };
 
-export default function ReportRegenerateControl({
+export type ReportRegenerateState = {
+  status: ReportRegenStatus | null;
+  loading: boolean;
+  starting: boolean;
+  error: string | null;
+  result: Result | null;
+  showLogs: boolean;
+  setShowLogs: React.Dispatch<React.SetStateAction<boolean>>;
+  locked: boolean;
+  running: ReportRegenStatus["running"];
+  runningText: string | null;
+  limitReached: boolean;
+  loadStatus: () => Promise<void>;
+  handleStart: () => Promise<void>;
+};
+
+export function useReportRegenerate({
   row,
   adapter,
   onSaved,
 }: {
   row: Record<string, unknown>;
-  adapter: ReportRegenerateAdapter;
+  adapter?: ReportRegenerateAdapter;
   onSaved?: () => void;
-}) {
+}): ReportRegenerateState | null {
+  const enabled = adapter != null;
   const rowKey = String(row["_id"] ?? "");
   const [status, setStatus] = useState<ReportRegenStatus | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(enabled);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
@@ -128,6 +145,8 @@ export default function ReportRegenerateControl({
   }, []);
 
   const loadStatus = useCallback(async () => {
+    const currentAdapter = adapterRef.current;
+    if (!currentAdapter) return;
     const generation = ++generationRef.current;
     wasRunningRef.current = false;
     startingRef.current = false;
@@ -137,7 +156,7 @@ export default function ReportRegenerateControl({
     setStarting(false);
     setLoading(true);
     try {
-      const next = await adapterRef.current.load(rowRef.current);
+      const next = await currentAdapter.load(rowRef.current);
       if (generationRef.current !== generation) return;
       applyStatus(next);
     } catch {
@@ -150,22 +169,24 @@ export default function ReportRegenerateControl({
 
   // 처음 그릴 때(그리고 다른 업체로 바뀔 때) 상태를 읽는다.
   useEffect(() => {
+    if (!enabled) return;
     void loadStatus();
     return () => {
       generationRef.current += 1; // 닫히거나 업체가 바뀌면 늦게 오는 응답을 버린다.
     };
-  }, [rowKey, loadStatus]);
+  }, [enabled, rowKey, loadStatus]);
 
   // 진행 중이면 5초마다 다시 읽는다. 앞 요청이 끝나기 전에는 새 요청을 내지 않는다.
-  const isRunning = status?.running != null;
+  const isRunning = enabled && status?.running != null;
   useEffect(() => {
     if (!isRunning) return;
     const generation = generationRef.current;
     let inFlight = false;
     const timer = setInterval(() => {
-      if (inFlight) return;
+      const currentAdapter = adapterRef.current;
+      if (inFlight || !currentAdapter) return;
       inFlight = true;
-      adapterRef.current
+      currentAdapter
         .load(rowRef.current)
         .then((next) => {
           if (generationRef.current === generation) applyStatus(next);
@@ -180,18 +201,21 @@ export default function ReportRegenerateControl({
     return () => clearInterval(timer);
   }, [isRunning, rowKey, applyStatus]);
 
+  if (!enabled) return null;
+
   const locked =
     loading || starting || status == null || status.running != null || status.remaining <= 0 || status.disabledReason != null;
 
   const handleStart = async () => {
-    if (locked || startingRef.current) return;
+    const currentAdapter = adapterRef.current;
+    if (!currentAdapter || locked || startingRef.current) return;
     startingRef.current = true;
     const generation = generationRef.current;
     setStarting(true);
     setError(null);
     setResult(null);
     try {
-      const res = await adapterRef.current.start(rowRef.current);
+      const res = await currentAdapter.start(rowRef.current);
       if (generationRef.current !== generation) return;
       if (res.ok) {
         applyStatus(res.status);
@@ -219,29 +243,107 @@ export default function ReportRegenerateControl({
   }
   const limitReached = status != null && status.running == null && status.remaining <= 0;
 
+  return {
+    status,
+    loading,
+    starting,
+    error,
+    result,
+    showLogs,
+    setShowLogs,
+    locked,
+    running,
+    runningText,
+    limitReached,
+    loadStatus,
+    handleStart,
+  };
+}
+
+export function ReportRegenActionButton({ state }: { state: ReportRegenerateState }) {
+  const busy = state.loading || state.starting || state.running != null;
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <button
+      type="button"
+      onClick={() => void state.handleStart()}
+      disabled={state.locked}
+      aria-busy={busy}
+      className="inline-flex w-fit items-center gap-1.5 h-8 px-3 rounded-lg border border-wedly-accent/50 bg-white hover:border-wedly-accent hover:bg-wedly-bg-blue/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-1 transition-colors duration-150 text-[12.5px] text-wedly-accent-ink font-medium disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-wedly-accent/50 disabled:hover:bg-white"
+    >
+      <svg
+        width="13"
+        height="13"
+        viewBox="0 0 16 16"
+        fill="none"
+        aria-hidden="true"
+        className={state.starting || state.running != null ? "animate-spin" : ""}
+      >
+        <path
+          d="M13.25 8a5.25 5.25 0 1 1-1.3-3.46M13.25 2.75v2.75H10.5"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      리포트 최신 버전으로 재생성
+    </button>
+  );
+}
+
+export function ReportRegenMeta({ state }: { state: ReportRegenerateState }) {
+  const { status, loading, showLogs, setShowLogs } = state;
+  // 막힌 까닭이 있으면 남은 횟수를 빼고 까닭만 보인다 — 「2/2」가 함께 있으면 쓸 수 있는 것처럼 읽힌다.
+  // 단추 잠금(locked)과 같은 판정(!= null)이라 빈 글자 까닭으로 잠겨도 횟수가 남지 않는다.
+  const showRemaining = status != null && status.disabledReason == null;
+  const showLogsToggle = status != null;
+  if (!showRemaining && !loading && !showLogsToggle) return null;
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
+      {showRemaining ? (
+        <span className="text-wedly-t2 tabular-nums">오늘 남은 횟수 {status.remaining}/{status.limit}</span>
+      ) : loading ? (
+        <span className="text-wedly-muted">불러오는 중…</span>
+      ) : null}
+      {showRemaining && showLogsToggle && <span aria-hidden className="text-wedly-bd">·</span>}
+      {showLogsToggle && (
         <button
           type="button"
-          onClick={() => void handleStart()}
-          disabled={locked}
-          aria-busy={loading || starting || running != null}
-          className="inline-flex w-fit items-center gap-1.5 px-3 py-1.5 rounded-lg border border-wedly-accent/40 hover:border-wedly-accent hover:bg-wedly-bg-blue/30 transition-colors text-[13px] text-wedly-accent-ink font-medium disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-wedly-accent/40 disabled:hover:bg-transparent"
+          onClick={() => setShowLogs((v) => !v)}
+          aria-expanded={showLogs}
+          className="inline-flex items-center gap-0.5 text-wedly-t2 hover:text-wedly-accent-ink font-medium hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent rounded transition-colors duration-150"
         >
-          리포트 최신 버전으로 재생성
+          기록 보기
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 16 16"
+            fill="none"
+            aria-hidden="true"
+            className={`transition-transform duration-150 ${showLogs ? "rotate-180" : ""}`}
+          >
+            <path d="M4.5 6.5 8 10l3.5-3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
         </button>
-        {/* 막힌 까닭이 있으면 남은 횟수를 빼고 까닭만 보인다 — 「2/2」가 함께 있으면 쓸 수 있는 것처럼 읽힌다.
-            단추 잠금(locked)과 같은 판정(!= null)이라 빈 글자 까닭으로 잠겨도 횟수가 남지 않는다. */}
-        {status ? (
-          status.disabledReason != null ? null : (
-            <span className="text-[12px] text-wedly-muted">오늘 남은 횟수 {status.remaining}/{status.limit}</span>
-          )
-        ) : loading ? (
-          <span className="text-[12px] text-wedly-muted">불러오는 중…</span>
-        ) : null}
-      </div>
+      )}
+    </div>
+  );
+}
 
+export function ReportRegenFeedback({ state }: { state: ReportRegenerateState }) {
+  const { status, loading, runningText, limitReached, error, result, showLogs, loadStatus } = state;
+  const hasAny =
+    Boolean(runningText) ||
+    Boolean(limitReached && status) ||
+    Boolean(status?.disabledReason) ||
+    Boolean(error) ||
+    Boolean(result) ||
+    Boolean(status && showLogs);
+  if (!hasAny) return null;
+
+  return (
+    <div className="flex flex-col gap-1.5">
       {runningText && (
         <span role="status" aria-live="polite" className="text-[12px] text-wedly-t2">{runningText}</span>
       )}
@@ -253,7 +355,7 @@ export default function ReportRegenerateControl({
       )}
 
       {error && (
-        <div role="alert" className="rounded-xl border border-wedly-bd-red bg-wedly-bg-red px-3 py-2 text-[12px] text-wedly-red-ink">
+        <div role="alert" className="rounded-lg border border-wedly-bd-red bg-wedly-bg-red px-3 py-2 text-[12px] text-wedly-red-ink">
           <span>{error}</span>
           {status == null && !loading && (
             <button type="button" onClick={() => void loadStatus()} className="ml-2 font-medium underline">다시 읽기</button>
@@ -261,44 +363,55 @@ export default function ReportRegenerateControl({
         </div>
       )}
       {result?.kind === "failed" && (
-        <div role="alert" className="rounded-xl border border-wedly-bd-red bg-wedly-bg-red px-3 py-2 text-[12px] text-wedly-red-ink">
+        <div role="alert" className="rounded-lg border border-wedly-bd-red bg-wedly-bg-red px-3 py-2 text-[12px] text-wedly-red-ink">
           {result.reason ? `다시 만들지 못했습니다 — ${result.reason}` : "다시 만들지 못했습니다"}
         </div>
       )}
       {result?.kind === "success" && (
-        <div role="status" className="rounded-xl border border-wedly-bd-green bg-wedly-bg-green px-3 py-2 text-[12px] text-wedly-green-ink">
+        <div role="status" className="rounded-lg border border-wedly-bd-green bg-wedly-bg-green px-3 py-2 text-[12px] text-wedly-green-ink">
           최신 리포트를 붙였습니다
         </div>
       )}
 
-      {status && (
-        <div className="flex flex-col gap-1">
-          <button
-            type="button"
-            onClick={() => setShowLogs((v) => !v)}
-            aria-expanded={showLogs}
-            className="w-fit text-[12px] text-wedly-accent-ink font-medium hover:underline"
-          >
-            기록 보기
-          </button>
-          {showLogs && (
-            status.logs.length === 0 ? (
-              <span className="text-[12px] text-wedly-muted">아직 기록이 없습니다</span>
-            ) : (
-              <ul className="flex flex-col gap-0.5 rounded-lg border border-wedly-bd/60 bg-wedly-bg-gray/30 px-3 py-2">
-                {status.logs.map((log) => (
-                  <li
-                    key={log.id}
-                    className={`text-[12px] ${log.status === "failed" ? "text-wedly-red-ink" : "text-wedly-t2"}`}
-                  >
-                    {logLine(log)}
-                  </li>
-                ))}
-              </ul>
-            )
-          )}
-        </div>
+      {status && showLogs && (
+        status.logs.length === 0 ? (
+          <span className="text-[12px] text-wedly-muted">아직 기록이 없습니다</span>
+        ) : (
+          <ul className="flex flex-col divide-y divide-wedly-bd/40 rounded-lg border border-wedly-bd/60 bg-white px-3 py-1.5">
+            {status.logs.map((log) => (
+              <li
+                key={log.id}
+                className={`py-1 text-[12px] tabular-nums ${log.status === "failed" ? "text-wedly-red-ink" : "text-wedly-t2"}`}
+              >
+                {logLine(log)}
+              </li>
+            ))}
+          </ul>
+        )
       )}
+    </div>
+  );
+}
+
+export default function ReportRegenerateControl({
+  row,
+  adapter,
+  onSaved,
+}: {
+  row: Record<string, unknown>;
+  adapter: ReportRegenerateAdapter;
+  onSaved?: () => void;
+}) {
+  const state = useReportRegenerate({ row, adapter, onSaved });
+  if (!state) return null;
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <ReportRegenActionButton state={state} />
+        <ReportRegenMeta state={state} />
+      </div>
+      <ReportRegenFeedback state={state} />
     </div>
   );
 }

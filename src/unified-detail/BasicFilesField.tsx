@@ -6,7 +6,7 @@
 // ⚠️ 반응형 필수: 파일 목록은 매 렌더에서 adapter.getAllFiles(row) 로 다시 계산한다.
 //    (useState 로 한 번만 읽어 굳히면 데이터가 늦게 와도 빈 채로 남는다 — 실제 사건의 원인 패턴.)
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { UnifiedDetailAdapter } from "./adapter-types";
 import type { CustomerDetailLite } from "./lib/customer-detail";
@@ -19,6 +19,7 @@ export default function BasicFilesField({
   entryId,
   saveOwnField,
   onSaved,
+  reportMode = false,
 }: {
   row: Record<string, unknown>;
   // 같은 업체의 모든 줄(있을 때) — 앱이 모든 줄의 파일을 합쳐 세 앱이 같은 목록을 보인다(NO.611 §5).
@@ -27,6 +28,8 @@ export default function BasicFilesField({
   entryId: string;
   saveOwnField: (entryId: string, key: string, value: string | number | boolean | null) => Promise<void>;
   onSaved?: () => void;
+  /** 리포트 생성 액션과 함께 쓰이는 「리포트」 칸 여부 — 수동 「파일 추가」를 조용한 보조 액션으로 낮춘다. */
+  reportMode?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const files = adapter.getAllFiles(row, detail ?? null); // 매 렌더 재계산 (캐시 금지)
@@ -90,68 +93,124 @@ export default function BasicFilesField({
   useEffect(() => { setLiveCount(null); }, [row, detail]);
   const shownCount = liveCount ?? files.length;
 
+  const onSavedRef = useRef(onSaved);
+  onSavedRef.current = onSaved;
+
   const closePopup = () => {
     setOpen(false);
-    onSaved?.(); // 팝업에서 업로드/삭제했을 수 있으니 분야 데이터 새로고침
+    onSavedRef.current?.(); // 팝업에서 업로드/삭제했을 수 있으니 분야 데이터 새로고침
   };
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      onSavedRef.current?.();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [open]);
+
+  const hasMore = files.length > inline.length;
+  const canDownloadAll = Boolean(dl && files.length >= 2);
 
   return (
     <div className="flex flex-col gap-1.5">
       {files.length === 0 ? (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="inline-flex w-fit items-center gap-1.5 px-3 py-1.5 rounded-lg border border-wedly-accent/40 hover:border-wedly-accent hover:bg-wedly-bg-blue/30 transition-colors text-[13px] text-wedly-accent-ink font-medium"
-        >
-          파일 추가
-        </button>
+        reportMode ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 py-0.5 text-[12px]">
+            <span className="text-wedly-muted">첨부된 리포트가 없습니다</span>
+            <button
+              type="button"
+              onClick={() => setOpen(true)}
+              className="inline-flex items-center gap-1 text-wedly-t2 hover:text-wedly-accent-ink hover:underline transition-colors shrink-0"
+            >
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M8 3.5v9M3.5 8h9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              </svg>
+              파일 추가
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="inline-flex w-fit items-center gap-1.5 px-3 py-1.5 rounded-lg border border-wedly-bd bg-white hover:border-wedly-accent hover:bg-wedly-bg-blue/30 transition-colors text-[13px] text-wedly-t2 hover:text-wedly-accent-ink font-medium"
+          >
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M8 3.5v9M3.5 8h9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
+            파일 추가
+          </button>
+        )
       ) : (
         <>
           {inline.map((f, i) => (
-            <div key={i} className="flex items-center gap-1 min-w-0">
+            <div key={i} className="flex items-center gap-1.5 min-w-0">
               <a
                 href={selfHostedFileUrl(f.url)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex flex-1 items-center gap-2 px-3 py-1.5 rounded-lg border border-wedly-bd bg-wedly-bg-gray/30 text-[13px] text-wedly-t1 hover:text-wedly-accent-ink min-w-0"
+                className="flex flex-1 items-center gap-2 px-3 py-1.5 rounded-lg border border-wedly-bd bg-white hover:border-wedly-accent/60 hover:bg-wedly-bg-blue/15 text-[13px] text-wedly-t1 hover:text-wedly-accent-ink transition-colors min-w-0"
                 title={f.name}
               >
-                <span className="flex-shrink-0">📎</span>
-                <span className="truncate">{f.name}</span>
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" className="shrink-0 text-wedly-accent-ink/80">
+                  <path d="M9.5 2.25H4.75A1.25 1.25 0 0 0 3.5 3.5v9a1.25 1.25 0 0 0 1.25 1.25h6.5a1.25 1.25 0 0 0 1.25-1.25V5.25L9.5 2.25Z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+                  <path d="M9.5 2.25v3h3" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+                </svg>
+                <span className="truncate font-medium">{f.name}</span>
               </a>
               {dl && f.url && (
-                <a href={dlHref(f)} download={f.name || "파일"} onClick={(e) => e.stopPropagation()} className="w-7 h-7 rounded-lg border border-wedly-bd bg-wedly-bg-gray/30 text-wedly-t2 hover:bg-wedly-bg-blue/40 hover:text-wedly-accent-ink inline-flex items-center justify-center flex-shrink-0 transition" title="다운로드" aria-label={`${f.name} 다운로드`}>
-                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M8 2.5v8M5 7.5l3 3 3-3M3 13.5h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                <a
+                  href={dlHref(f)}
+                  download={f.name || "파일"}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-8 h-8 rounded-lg border border-wedly-bd bg-white text-wedly-t2 hover:border-wedly-accent/60 hover:bg-wedly-bg-blue/25 hover:text-wedly-accent-ink inline-flex items-center justify-center flex-shrink-0 transition-colors"
+                  title="다운로드"
+                  aria-label={`${f.name} 다운로드`}
+                >
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M8 2.5v8M5 7.5l3 3 3-3M3 13.5h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
                 </a>
               )}
             </div>
           ))}
-          {files.length > inline.length && (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-0.5 pt-0.5 text-[12px]">
+            {hasMore && (
+              <button
+                type="button"
+                onClick={() => setOpen(true)}
+                className="text-wedly-accent-ink font-medium hover:underline"
+                title={`첨부파일 전체 ${files.length}개 보기`}
+              >
+                외 {files.length - inline.length}개 더 보기
+              </button>
+            )}
+            {hasMore && canDownloadAll && <span aria-hidden className="text-wedly-bd">·</span>}
+            {canDownloadAll && (
+              <button
+                type="button"
+                onClick={downloadAll}
+                disabled={downloadingAll}
+                className="text-wedly-t2 hover:text-wedly-accent-ink font-medium hover:underline disabled:opacity-50"
+              >
+                {downloadingAll ? "압축 중…" : "전체 다운로드"}
+              </button>
+            )}
+            {(hasMore || canDownloadAll) && <span aria-hidden className="text-wedly-bd">·</span>}
             <button
               type="button"
               onClick={() => setOpen(true)}
-              className="flex w-fit items-center gap-1.5 px-3 py-1.5 rounded-lg border border-wedly-accent/40 bg-wedly-bg-blue/30 text-[13px] text-wedly-accent-ink font-medium hover:border-wedly-accent hover:bg-wedly-bg-blue/50 transition-colors"
-              title={`첨부파일 전체 ${files.length}개 보기`}
+              className={reportMode
+                ? "text-wedly-muted hover:text-wedly-t1 hover:underline transition-colors"
+                : "text-wedly-accent-ink font-medium hover:underline"}
             >
-              <span aria-hidden className="flex-shrink-0">📎</span>
-              <span>외 {files.length - inline.length}개 더 보기</span>
+              파일 추가
             </button>
-          )}
-          <div className="flex w-fit items-center gap-2 px-1 text-[12px]">
-            <button type="button" onClick={() => setOpen(true)} className="text-wedly-accent-ink font-medium hover:underline">파일 추가</button>
-            {dl && files.length >= 2 && (
-              <>
-                <span className="text-wedly-muted">|</span>
-                <button
-                  type="button"
-                  onClick={downloadAll}
-                  disabled={downloadingAll}
-                  className="text-wedly-accent font-medium hover:underline disabled:opacity-50"
-                >
-                  {downloadingAll ? "압축 중…" : "전체 다운로드"}
-                </button>
-              </>
-            )}
           </div>
           {dlError && <span className="px-1 text-[12px] text-wedly-red">{dlError}</span>}
         </>
@@ -164,7 +223,10 @@ export default function BasicFilesField({
             onClick={closePopup}
           >
             <div
-              className="w-full max-w-lg max-h-[80vh] overflow-y-auto rounded-2xl border border-wedly-bd bg-white shadow-sm"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`첨부파일 전체 ${shownCount}개`}
+              className="w-full max-w-lg max-h-[80vh] overflow-y-auto rounded-wedly-card border border-wedly-bd bg-white shadow-wedly-overlay animate-modal-in"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="px-4 py-3 border-b border-wedly-bd/60 flex items-center justify-between sticky top-0 bg-white">

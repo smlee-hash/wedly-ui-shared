@@ -37,8 +37,8 @@ import { FieldOptionsProvider } from "./field-options-context";
 import SectionHistoryPanel from "./SectionHistoryPanel";
 import { EditableFieldRow, BasicScopeBadge, type FieldEditCapture } from "./editors";
 import BasicFilesField from "./BasicFilesField";
-import ReportRegenerateControl, { isReportRegenerateColumn } from "./ReportRegenerateControl";
-import CertReportButton from "./CertReportButton";
+import { isReportRegenerateColumn } from "./ReportRegenerateControl";
+import ReportActionsPanel from "./ReportActionsPanel";
 import NewEntryReportUpload, { type DraftFile } from "./NewEntryReportUpload";
 import { CommonFieldsLauncher } from "./CommonFieldsLauncher";
 import { UNIFIED_TYPE_OPTIONS } from "./lib/column-type-options";
@@ -2997,40 +2997,32 @@ function BasicInfoPanel({
                           : `text-[13px] font-medium sm:font-normal ${isCommonBasicLabel(col.label, commonOverride) ? "text-wedly-accent" : "text-wedly-muted"}`}>{col.label}</span>
                       </div>
                       <div className={stacked ? "w-full min-w-0" : "flex-1 min-w-0"}>
-                        <BasicFilesField
-                          row={r}
-                          detail={detail}
-                          adapter={adapter}
-                          entryId={String(r["_id"] ?? "")}
-                          saveOwnField={async (...args) => { await saveOwnField(...args); }}
-                          onSaved={onSaved}
-                        />
-                        {/* NO.611: 「리포트」 칸 아래의 「리포트 최신 버전으로 재생성」 — 어댑터가 통로를 줄 때만(신규 등록은 위에서 이미 제외). */}
-                        {(adapter.reportRegenerate || adapter.certReport) && isReportRegenerateColumn(col) && (
-                          <>
-                            {adapter.reportRegenerate && (
-                              <div className="mt-2">
-                                <ReportRegenerateControl
+                        {(() => {
+                          const hasReportActions = Boolean((adapter.reportRegenerate || adapter.certReport) && isReportRegenerateColumn(col));
+                          return (
+                            <>
+                              <BasicFilesField
+                                row={r}
+                                detail={detail}
+                                adapter={adapter}
+                                entryId={String(r["_id"] ?? "")}
+                                saveOwnField={async (...args) => { await saveOwnField(...args); }}
+                                onSaved={onSaved}
+                                reportMode={hasReportActions}
+                              />
+                              {/* NO.611·NO.818: 「리포트」 칸 아래 통합 리포트 생성 액션 바 — 재생성·기업인증 생성을 한 덩어리로 정돈. */}
+                              {hasReportActions && (
+                                <ReportActionsPanel
                                   key={String(r["_id"] ?? "")}
                                   row={r}
-                                  adapter={adapter.reportRegenerate}
+                                  reportRegenerate={adapter.reportRegenerate}
+                                  certReport={adapter.certReport}
                                   onSaved={onSaved}
                                 />
-                              </div>
-                            )}
-                            {/* NO.818: 재생성 아래의 「기업인증 리포트 생성」 — 어댑터가 통로를 줄 때만. */}
-                            {adapter.certReport && (
-                              <div className="mt-2">
-                                <CertReportButton
-                                  key={String(r["_id"] ?? "")}
-                                  row={r}
-                                  adapter={adapter.certReport}
-                                  onSaved={onSaved}
-                                />
-                              </div>
-                            )}
-                          </>
-                        )}
+                              )}
+                            </>
+                          );
+                        })()}
                       </div>
                     </div>
                   );
