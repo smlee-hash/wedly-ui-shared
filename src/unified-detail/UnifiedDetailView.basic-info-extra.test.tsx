@@ -52,7 +52,11 @@ const detail = (): CustomerDetailLite => ({
   domainRows: [],
 });
 
-function buildAdapter(withExtra: boolean): UnifiedDetailAdapter {
+function TopExtra({ row }: { row: Record<string, unknown> }) {
+  return <div data-basic-top-extra={String(row._id ?? "")}>상단 추가 부품</div>;
+}
+
+function buildAdapter(withExtra: boolean, withTopExtra = false): UnifiedDetailAdapter {
   const api: Partial<UnifiedDetailApi> = {
     loadDomainRows: async () => detail(),
     getCachedDomainRows: () => null,
@@ -76,6 +80,7 @@ function buildAdapter(withExtra: boolean): UnifiedDetailAdapter {
       MeetingsTab: () => null,
       ErpFilesPanel: () => null,
       SectionSettlementTab: () => null,
+      ...(withTopExtra ? { BasicInfoTopExtra: TopExtra } : {}),
       ...(withExtra ? { BasicInfoExtra: Extra } : {}),
     },
     ownFileFields: [],
@@ -97,14 +102,14 @@ async function settle() {
   }
 }
 
-async function mountView(withExtra: boolean, isNew = false) {
+async function mountView(withExtra: boolean, isNew = false, withTopExtra = false) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
   mounted.push({ root, container });
   const row = { _id: ROW_ID, "02상호명": "가상 주식회사", "03대표자명": "가상 대표" } as unknown as RowData;
   await act(async () => {
-    root.render(<UnifiedDetailView row={row} onClose={() => {}} adapter={buildAdapter(withExtra)} isNew={isNew} layout="compact" />);
+    root.render(<UnifiedDetailView row={row} onClose={() => {}} adapter={buildAdapter(withExtra, withTopExtra)} isNew={isNew} layout="compact" />);
   });
   await settle();
   return container;
@@ -171,8 +176,23 @@ describe("UnifiedDetailView — 기본정보 추가 부품 자리(BasicInfoExtra
   });
 
   it("새 업체 등록(isNew)이면 줘도 안 그린다", async () => {
-    const container = await mountView(true, true);
+    const container = await mountView(true, true, true);
     logTitle(container);
     expect(container.querySelectorAll("[data-basic-extra]").length).toBe(0);
+    expect(container.querySelectorAll("[data-basic-top-extra]").length).toBe(0);
+  });
+
+  it("BasicInfoTopExtra 를 주면 기본정보 상단(BasicInfoExtra 및 변경 내역보다 앞)에 한 번 그린다", async () => {
+    const container = await mountView(true, false, true);
+    const top = container.querySelectorAll(`[data-basic-top-extra="${ROW_ID}"]`);
+    const bottom = container.querySelectorAll(`[data-basic-extra="${ROW_ID}"]`);
+    expect(top.length).toBe(1);
+    expect(bottom.length).toBe(1);
+    expect(top[0].compareDocumentPosition(bottom[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(top[0].compareDocumentPosition(logTitle(container)) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
   });
 });
