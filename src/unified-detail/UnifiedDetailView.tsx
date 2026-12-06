@@ -3206,6 +3206,13 @@ export default function UnifiedDetailView({
           )}
         </div>
 
+        {/* ── 탭 바 바로 아래 풀폭 고정 서브 바 (ModalSubHeader) — 스크롤·탭 전환과 무관하게 상단 고정 ── */}
+        {adapter.components.ModalSubHeader && (
+          <div className="flex-shrink-0 empty:hidden">
+            <adapter.components.ModalSubHeader row={row} />
+          </div>
+        )}
+
         {/* ── 본문 ── */}
         <div className="flex-1 min-h-0 overflow-y-auto">
           {/* 오류 */}
