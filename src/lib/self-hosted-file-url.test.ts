@@ -32,6 +32,30 @@ describe("selfHostedFileUrlFrom — 형제 앱 업로드 주소를 자기 앱 �
     ).toBe("/api/upload/abc123");
   });
 
+  it("consultant.wedly.kr 업로드 절대주소 → 상대주소 (NO.201 컨설턴트 앱 회사 주소)", () => {
+    expect(selfHostedFileUrlFrom("https://consultant.wedly.kr/api/upload/abc", "https://erp.wedly.kr")).toBe(
+      "/api/upload/abc",
+    );
+    // 이미 저장된 링크가 쓰는 옛 주소도 목록에서 빠지지 않는다.
+    expect(
+      selfHostedFileUrlFrom(
+        "https://wedly-illua-collab-production.up.railway.app/api/upload/abc",
+        "https://erp.wedly.kr",
+      ),
+    ).toBe("/api/upload/abc");
+  });
+
+  it("consultant.wedly.kr 라도 http·포트·다른 경로·하위도메인이면 그대로 (NO.201)", () => {
+    for (const original of [
+      "http://consultant.wedly.kr/api/upload/abc",
+      "https://consultant.wedly.kr:8443/api/upload/abc",
+      "https://consultant.wedly.kr/api/other/x",
+      "https://evil.consultant.wedly.kr/api/upload/abc",
+    ]) {
+      expect(selfHostedFileUrlFrom(original, "https://erp.wedly.kr")).toBe(original);
+    }
+  });
+
   it("자기 앱 주소면 원본 문자열 그대로 (바뀌지 않음)", () => {
     const original = "https://erp.wedly.kr/api/upload/abc123";
     expect(selfHostedFileUrlFrom(original, SELF)).toBe(original);
