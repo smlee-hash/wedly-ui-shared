@@ -1292,4 +1292,25 @@ describe("NO.663 기본정보 추가 부품 자리(BasicInfoExtra)", () => {
       expect(newView.container.querySelectorAll("[data-basic-top-extra]").length).toBe(0);
     } finally { await newView.unmount(); }
   });
+
+  it("(마) ModalSubHeader 를 주면 탭 바 아래 본문 스크롤 바깥에 풀폭 고정으로 그리고 신규 등록에는 안 그린다", async () => {
+    const SubHeader = ({ row }: { row: Record<string, unknown> }) => createElement("div", { "data-modal-sub-header": String(row._id) });
+    const base = makeExtraAdapter(true);
+    const adapter = { ...base, components: { ...base.components, ModalSubHeader: SubHeader } } as UnifiedDetailAdapter;
+
+    const view = await mount(adapter, false);
+    try {
+      const bar = view.container.querySelectorAll(`[data-modal-sub-header="${ROW._id}"]`);
+      const bottom = view.container.querySelectorAll(`[data-basic-extra="${ROW._id}"]`);
+      expect(bar.length).toBe(1);
+      expect(bottom.length).toBe(1);
+      expect(bar[0].compareDocumentPosition(bottom[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(bar[0].closest(".overflow-y-auto")).toBeNull();
+    } finally { await view.unmount(); }
+
+    const newView = await mount(adapter, true);
+    try {
+      expect(newView.container.querySelectorAll("[data-modal-sub-header]").length).toBe(0);
+    } finally { await newView.unmount(); }
+  });
 });
