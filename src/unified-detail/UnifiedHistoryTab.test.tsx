@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { HistoryFetchResult } from "../components/HistoryPanel";
+import { draftKey } from "../lib/history-draft";
 import type { UnifiedComment } from "../unified/history-core";
 import {
   AMBIGUOUS_MODIFY_TITLE,
@@ -1056,6 +1057,65 @@ describe("UnifiedHistoryTab — 떠날 때 보내기·카톡 보고", () => {
     });
 
     expect(sendTax).toHaveBeenCalledTimes(0);
+  });
+
+  // ── 다시 열었을 때 담아 둔 글 판정 — 첫 서버 읽기가 끝나기 전에는 판단하지 않는다(2026-12-07 화면 검토) ──
+  // 경정청구는 씨앗이 있고(서버 읽기 결과에도 치다 만 글이 없다), 정부지원금은 씨앗이 없다(사업자번호 있는 회사의
+  // 통합 히스토리에서 보관함 분야에 씨앗이 없는 모습). 두 분야 읽기를 약속으로 늦게 풀어, 첫 그림은 씨앗만 있는 상태로 둔다.
+  const REOPEN_DRAFT_ID = "uh-test-draft";
+  const REOPEN_TEXT = "치다 만 글";
+  async function renderReopened(serverHasText: boolean) {
+    // 떠날 때 담아 둔 글 — 저장 형식은 src/lib/history-draft.ts 의 writeDraft 와 같다(savedAt 은 ISO 글자).
+    localStorage.setItem(
+      draftKey(REOPEN_DRAFT_ID),
+      JSON.stringify({ text: REOPEN_TEXT, savedAt: new Date().toISOString() }),
+    );
+    const sentOnLeave = mk("c-left-sent", REOPEN_TEXT, 4);
+    const govServerList = serverHasText ? [GOV_ONLY, sentOnLeave] : [GOV_ONLY];
+    const taxGate = deferred<HistoryFetchResult>();
+    const govGate = deferred<HistoryFetchResult>();
+    const tax = makeSource("tax", [TAX_ONLY], { seed: [TAX_ONLY] });
+    const gov = makeSource("gov", govServerList);
+    tax.fetch.mockImplementationOnce(() => taxGate.promise);
+    gov.fetch.mockImplementationOnce(() => govGate.promise);
+    await render([tax, gov], { draftId: REOPEN_DRAFT_ID, contextDomain: "gov" });
+    /** 두 분야의 첫 읽기를 함께 푼다. */
+    const resolveFirstReads = async () => {
+      await act(async () => {
+        taxGate.resolve({ comments: [TAX_ONLY] });
+        govGate.resolve({ comments: govServerList });
+      });
+      await settle(0);
+    };
+    return { resolveFirstReads };
+  }
+
+  it("씨앗 있는 분야 + 씨앗 없는 분야: 떠날 때 보낸 글이 서버 목록에 있으면 다시 열어도 작성칸에 채우지 않고 담아 둔 글을 지운다", async () => {
+    const { resolveFirstReads } = await renderReopened(true);
+
+    // 첫 읽기 전: 씨앗만 보이고, 판단을 미뤘으니 작성칸은 비어 있고 담아 둔 글도 그대로 있다.
+    expect(shownTexts()).toEqual([TAX_ONLY.text]);
+    expect(composerTextarea().value).toBe("");
+    expect(JSON.parse(localStorage.getItem(draftKey(REOPEN_DRAFT_ID)) ?? "null")?.text).toBe(REOPEN_TEXT);
+
+    await resolveFirstReads();
+
+    // 첫 읽기 뒤: 서버 목록에 같은 글이 있으니 되살리지 않고 담아 둔 글을 버린다 — Enter 한 번에 같은 글이 또 올라가는 길이 없다.
+    expect(shownTexts()).toContain(REOPEN_TEXT);
+    expect(composerTextarea().value).toBe("");
+    expect(localStorage.getItem(draftKey(REOPEN_DRAFT_ID))).toBeNull();
+  });
+
+  it("서버 목록에 없는 글이면 첫 읽기 뒤 작성칸에 되살린다", async () => {
+    const { resolveFirstReads } = await renderReopened(false);
+
+    // 첫 읽기 전에는 되살리지 않는다.
+    expect(composerTextarea().value).toBe("");
+
+    await resolveFirstReads();
+
+    expect(shownTexts()).not.toContain(REOPEN_TEXT);
+    expect(composerTextarea().value).toBe(REOPEN_TEXT);
   });
 
   it("buildKakaoReport 를 주면 카톡 보고 단추가 합친 항목(분야 정보 포함)으로 부른다", async () => {

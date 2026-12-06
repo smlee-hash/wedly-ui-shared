@@ -565,7 +565,10 @@ export function HistoryPanel({
 
   // ① 다시 열었을 때: 담아 둔 글이 서버에 없으면 입력칸에 되살린다.
   useEffect(() => {
-    if (!draftId || restoredRef.current || loading) return;
+    // ★씨앗(seedComments)을 받은 패널은 loading 이 처음부터 false 라서, 첫 서버 읽기 전에 씨앗만 보고 판단하면
+    //  떠날 때 이미 보낸 글이 씨앗에 없어 「서버에 없다」로 보고 작성칸에 되살려 두 번 올라간다(2026-12-07 화면 검토 지적).
+    //  첫 읽기가 성공할 때까지 기다린다 — 읽기가 계속 실패하면 담아 둔 글은 지우지 않고 그대로 둔다(되살리지도 않는다).
+    if (!draftId || restoredRef.current || loading || !everLoaded) return;
     // ★못 불러온 상태의 빈 목록을 "서버에 없다"로 믿으면, 이미 등록된 글을 또 되살려
     //  사용자가 보내기를 누르는 순간 같은 글이 2건이 된다(적대적 검토 지적).
     if (shownLoadError) return;
@@ -581,7 +584,7 @@ export function HistoryPanel({
       return;
     }
     setDraft((cur) => (cur.trim() ? cur : saved.text));
-  }, [draftId, loading, comments, shownLoadError]);
+  }, [draftId, loading, everLoaded, comments, shownLoadError]);
 
   // ② 치는 동안 계속 담아 둔다(잠깐 쉬었다 담아 두어 글자마다 저장하지 않게).
   useEffect(() => {

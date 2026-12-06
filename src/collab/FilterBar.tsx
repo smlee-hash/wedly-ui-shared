@@ -1,5 +1,5 @@
 "use client";
-import React, { useMemo, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import { cn } from "../lib/cn";
 import type { ColumnDef } from "../types/columns";
 import { EMPTY_OPTION_VALUE, type FilterOperator } from "./collab-filters";
@@ -204,12 +204,16 @@ function FilterPopover({
   onPatch: (n: Partial<FilterItem>) => void; onClose: () => void; onDelete?: () => void;
 }) {
   const ops = operatorsFor(cat);
+  // 칸·조건 이름표를 선택 상자에 이어 둔다 — 안 이으면 화면 읽기 도구가 두 상자를 이름 없이 읽는다.
+  const fieldSelectId = useId();
+  const operatorSelectId = useId();
   return (
     <>
       <div className="fixed inset-0 z-40" onClick={onClose} />
       <div className="absolute left-0 top-full z-50 mt-1 w-64 rounded-xl border border-wedly-bd bg-white p-3 shadow-lg">
-        <label className="mb-1 block text-[11px] text-wedly-muted">칸</label>
+        <label htmlFor={fieldSelectId} className="mb-1 block text-[11px] text-wedly-muted">칸</label>
         <select
+          id={fieldSelectId}
           disabled={item.pinned}
           value={item.field}
           onChange={(e) => {
@@ -222,8 +226,9 @@ function FilterPopover({
           {fields.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
         </select>
 
-        <label className="mb-1 block text-[11px] text-wedly-muted">조건</label>
+        <label htmlFor={operatorSelectId} className="mb-1 block text-[11px] text-wedly-muted">조건</label>
         <select
+          id={operatorSelectId}
           value={item.operator}
           onChange={(e) => onPatch({ operator: e.target.value as FilterOperator, value: undefined })}
           className="mb-2 w-full rounded-lg border border-wedly-bd px-2 py-1.5 text-[13px]"
