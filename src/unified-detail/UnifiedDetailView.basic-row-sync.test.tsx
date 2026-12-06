@@ -1272,4 +1272,24 @@ describe("NO.663 기본정보 추가 부품 자리(BasicInfoExtra)", () => {
       expect(view.container.querySelectorAll("[data-basic-extra]").length).toBe(0);
     } finally { await view.unmount(); }
   });
+
+  it("(라) BasicInfoTopExtra 를 주면 기본정보 상단(BasicInfoExtra 보다 앞)에 그리고 신규 등록에는 안 그린다", async () => {
+    const TopExtra = ({ row }: { row: Record<string, unknown> }) => createElement("span", { "data-basic-top-extra": String(row._id) });
+    const base = makeExtraAdapter(true);
+    const adapter = { ...base, components: { ...base.components, BasicInfoTopExtra: TopExtra } } as UnifiedDetailAdapter;
+
+    const view = await mount(adapter, false);
+    try {
+      const top = view.container.querySelectorAll(`[data-basic-top-extra="${ROW._id}"]`);
+      const bottom = view.container.querySelectorAll(`[data-basic-extra="${ROW._id}"]`);
+      expect(top.length).toBe(1);
+      expect(bottom.length).toBe(1);
+      expect(top[0].compareDocumentPosition(bottom[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    } finally { await view.unmount(); }
+
+    const newView = await mount(adapter, true);
+    try {
+      expect(newView.container.querySelectorAll("[data-basic-top-extra]").length).toBe(0);
+    } finally { await newView.unmount(); }
+  });
 });
