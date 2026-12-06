@@ -10,6 +10,7 @@ const WEDLY_APP_HOSTS = new Set([
   "wedly-erp-production.up.railway.app",
   "wedly-hive-collab-production-1dce.up.railway.app",
   "wedly-illua-collab-production.up.railway.app",
+  "consultant.wedly.kr", // NO.201 컨설턴트 앱 회사 주소 — 옛 주소는 저장된 링크가 쓰므로 그대로 둔다
 ]);
 
 const UPLOAD_PATH = /^\/api\/upload\/[^/]+$/;
