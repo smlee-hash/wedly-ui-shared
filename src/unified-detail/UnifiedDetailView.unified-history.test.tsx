@@ -1098,4 +1098,20 @@ describe("UnifiedDetailView — 통합 「히스토리」·「파일」 위 탭"
       expect(built?.getPrimaryRow?.()).toBe(withB);
     });
   });
+
+  describe("통합 히스토리 탭은 바깥 본문이 아닌 목록 안쪽만 스크롤되게 높이를 고정한다", () => {
+    it("wide 와 compact 모두 히스토리 탭 조상에 overflow-y-auto 가 없고, compact 는 히스토리 탭에서만 sm:h-[92vh] 를 쓴다", async () => {
+      const wide = await mountView(buildAdapter({ unified: {} }));
+      await click(pill(wide.container, "history"));
+      expect(fakeHistory(wide.container).closest(".overflow-y-auto")).toBeNull();
+
+      const compact = await mountView(buildAdapter({ unified: {} }), { layout: "compact" });
+      const modal = compact.container.querySelector<HTMLElement>(".animate-modal-in");
+      expect(modal?.className).toContain("sm:h-auto");
+      await click(pill(compact.container, "history"));
+      expect(modal?.className).toContain("sm:h-[92vh]");
+      expect(modal?.className).not.toContain("sm:h-auto");
+      expect(fakeHistory(compact.container).closest(".overflow-y-auto")).toBeNull();
+    });
+  });
 });
