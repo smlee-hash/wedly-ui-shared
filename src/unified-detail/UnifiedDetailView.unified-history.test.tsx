@@ -1001,4 +1001,24 @@ describe("UnifiedDetailView(하이브) — 통합 「히스토리」 위 탭", (
       expect(lastProps().initialPicked).toBe(OWN);
     });
   });
+
+  describe("24 통합 히스토리 탭은 바깥 본문이 아닌 목록 안쪽만 스크롤되게 높이를 고정한다", () => {
+    it("24-1 히스토리 탭에서는 모달 높이가 sm:h-[92vh]·본문이 overflow-hidden 이고, 기본정보로 옮기면 sm:h-auto·overflow-y-auto 로 돌아간다", async () => {
+      const h = await mountView(buildAdapter({ unified: UNIFIED }));
+      const modal = h.container.querySelector<HTMLElement>(".animate-modal-in");
+      expect(modal?.className).toContain("sm:h-auto");
+      expect(modal?.className).not.toContain("sm:h-[92vh]");
+
+      await click(unifiedPill(h.container));
+      const tab = fakeTab(h.container);
+      expect(tab).not.toBeNull();
+      expect(modal?.className).toContain("sm:h-[92vh]");
+      expect(modal?.className).not.toContain("sm:h-auto");
+      expect(tab?.closest(".overflow-y-auto")).toBeNull();
+
+      await click(buttonByText(h.container, "기본정보"));
+      expect(modal?.className).toContain("sm:h-auto");
+      expect(modal?.className).not.toContain("sm:h-[92vh]");
+    });
+  });
 });

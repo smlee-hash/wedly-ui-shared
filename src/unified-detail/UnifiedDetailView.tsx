@@ -3048,6 +3048,9 @@ export default function UnifiedDetailView({
   }
 
   // ── 렌더 ──
+  // 통합 「히스토리」 탭은 바깥 본문이 아니라 목록 안쪽만 스크롤되게 높이를 고정한다 —
+  // 안 그러면 자동 맨 아래 스크롤이 위쪽 분야 단추 줄을 ModalSubHeader 뒤로 밀어 올린다.
+  const unifiedHistoryFixed = !error && unifiedOn && Boolean(unifiedCfg) && activeTab === UNIFIED_HISTORY_TAB;
   return (
     <DetailLoadStateProvider rowsLoadFailed={rowsLoadFailed}>
     <FieldOptionsProvider value={adapter.fieldOptions}>
@@ -3059,7 +3062,7 @@ export default function UnifiedDetailView({
       <div className="absolute inset-0 bg-black/30 backdrop-blur-[2px]" />
 
       <div
-        className="relative bg-white shadow-2xl w-full h-full sm:w-[90vw] sm:h-auto sm:max-w-[800px] sm:max-h-[92vh] flex flex-col rounded-none sm:rounded-2xl overflow-hidden animate-modal-in"
+        className={`relative bg-white shadow-2xl w-full h-full sm:w-[90vw] ${unifiedHistoryFixed ? "sm:h-[92vh]" : "sm:h-auto"} sm:max-w-[800px] sm:max-h-[92vh] flex flex-col rounded-none sm:rounded-2xl overflow-hidden animate-modal-in`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* ── 헤더 ── */}
@@ -3229,7 +3232,7 @@ export default function UnifiedDetailView({
         )}
 
         {/* ── 본문 ── */}
-        <div className="flex-1 min-h-0 overflow-y-auto">
+        <div className={unifiedHistoryFixed ? "flex-1 min-h-0 flex flex-col overflow-hidden" : "flex-1 min-h-0 overflow-y-auto"}>
           {/* 오류 */}
           {error && (
             <div className="p-6">
@@ -3265,7 +3268,7 @@ export default function UnifiedDetailView({
 
           {/* 통합 히스토리 탭 — 모든 분야 히스토리를 한 곳에서. 카톡 보고문·입력칸 아래 조각·저장 뒤 처리는 분야 연결부가 갖는다. */}
           {!error && unifiedOn && unifiedCfg && activeTab === UNIFIED_HISTORY_TAB && (
-            <div className="flex flex-col h-full">
+            <div className="flex flex-col flex-1 min-h-0">
               {historySources === null || userName === null ? (
                 <Spinner />
               ) : (
@@ -3276,26 +3279,28 @@ export default function UnifiedDetailView({
                       <NoBiznoNotice />
                     </div>
                   )}
-                  <UnifiedHistoryTab
-                    key={entryId}
-                    sources={historySources.built.sources}
-                    initialFilter={historyFilter}
-                    initialPicked={historyPicked}
-                    onViewChange={(view) => {
-                      setHistoryFilter(view.filter);
-                      setHistoryPicked(view.picked);
-                    }}
-                    contextDomain={contextDomain}
-                    currentUserName={userName}
-                    ownSource={unifiedCfg.ownSource ?? "erp"}
-                    isAdmin={isAdmin}
-                    timeFormatter={timeAgo}
-                    pollingIntervalMs={5000}
-                    enableImagePaste
-                    sourceBadge={unifiedCfg.sourceBadge ?? DEFAULT_UNIFIED_SOURCE_BADGE}
-                    foreignWriteHint={unifiedCfg.foreignWriteHint}
-                    draftId={entryId}
-                  />
+                  <div className="flex flex-1 min-h-0 flex-col">
+                    <UnifiedHistoryTab
+                      key={entryId}
+                      sources={historySources.built.sources}
+                      initialFilter={historyFilter}
+                      initialPicked={historyPicked}
+                      onViewChange={(view) => {
+                        setHistoryFilter(view.filter);
+                        setHistoryPicked(view.picked);
+                      }}
+                      contextDomain={contextDomain}
+                      currentUserName={userName}
+                      ownSource={unifiedCfg.ownSource ?? "erp"}
+                      isAdmin={isAdmin}
+                      timeFormatter={timeAgo}
+                      pollingIntervalMs={5000}
+                      enableImagePaste
+                      sourceBadge={unifiedCfg.sourceBadge ?? DEFAULT_UNIFIED_SOURCE_BADGE}
+                      foreignWriteHint={unifiedCfg.foreignWriteHint}
+                      draftId={entryId}
+                    />
+                  </div>
                 </>
               )}
             </div>
