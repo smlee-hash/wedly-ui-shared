@@ -1843,6 +1843,13 @@ function BasicInfoPanel({
           </div>
         )}
 
+        {/* 앱이 끼우는 기본정보 상단 추가 부품(BasicInfoTopExtra) — 신규 등록 화면에는 안 그린다 */}
+        {!isNew && adapter.components.BasicInfoTopExtra && (
+          <div className="px-3 pt-3">
+            <adapter.components.BasicInfoTopExtra row={row} />
+          </div>
+        )}
+
         <div className="px-3 py-1">
           {isAdmin && editMode ? (
             // 수정 모드 — 드래그로 순서 + 이름·형식 변경
