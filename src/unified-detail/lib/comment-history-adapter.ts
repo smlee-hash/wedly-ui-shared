@@ -68,14 +68,20 @@ export type HistoryPanelApi = {
 };
 
 // source 는 새 글에 찍는 출처다. 안 주면 "erp" 라 지금 쓰임은 그대로.
+// onSaved 를 주면 등록·수정·삭제가 서버에 성공한 뒤 부른다(상세 조용한 다시 읽기·목록 갱신).
 export function makeCommentHistoryAdapter(
   pageId: string,
   userName: string,
   api: HistoryPanelApi,
   source = "erp",
+  onSaved?: () => void,
 ): HistoryAdapter {
   // 원본과 동일: POST 응답이 곧 최신 목록(서버가 listComments 재호출해 반환) — 별도 GET 없이 1요청.
-  const postJson = (payload: unknown) => api.addComment(pageId, payload);
+  const postJson = async (payload: unknown) => {
+    const comments = await api.addComment(pageId, payload);
+    onSaved?.();
+    return comments;
+  };
   return {
     fetch: async () => {
       const comments = await api.loadComments(pageId);

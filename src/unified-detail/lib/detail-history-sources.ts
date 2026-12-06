@@ -169,7 +169,7 @@ export function buildDetailHistorySources(input: DetailHistorySourcesInput): Det
       sources.push({
         key: group.key,
         label: group.label,
-        adapter: makeCommentHistoryAdapter(first.entryId, currentUserName, historyApi, ownSource),
+        adapter: makeCommentHistoryAdapter(first.entryId, currentUserName, historyApi, ownSource, onSaved),
         writable: !readOnly,
         poll: true,
         seed: toUnifiedComments(Array.isArray(rawComments) ? (rawComments as DbComment[]) : []),
