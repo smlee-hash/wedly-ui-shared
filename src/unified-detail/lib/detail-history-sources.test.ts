@@ -153,6 +153,22 @@ describe("buildDetailHistorySources — 순서·자기 분야", () => {
     });
   });
 
+  it("자기 분야 댓글 등록·수정·삭제가 성공하면 저장 뒤에 onSaved 를 부르고, 실패하면 부르지 않는다", async () => {
+    const { input, history, onSaved } = make({ groups: [TAX] });
+    const tax = sourceOf(buildDetailHistorySources(input), "tax-amendment");
+
+    await tax.adapter.create({ text: "등록" });
+    await tax.adapter.edit({ commentId: "c1", text: "수정" });
+    await tax.adapter.remove({ commentId: "c1" });
+    expect(onSaved).toHaveBeenCalledTimes(3);
+    expect(history.addComment.mock.invocationCallOrder[0]).toBeLessThan(onSaved.mock.invocationCallOrder[0] ?? 0);
+
+    onSaved.mockClear();
+    history.addComment.mockRejectedValueOnce(new Error("저장 실패"));
+    await expect(tax.adapter.create({ text: "실패 글" })).rejects.toThrow("저장 실패");
+    expect(onSaved).toHaveBeenCalledTimes(0);
+  });
+
   it("자기 분야에 행이 없으면 빠지고 다른 분야는 그대로 남는다", () => {
     const { input } = make({ rowsOf: () => [] });
 

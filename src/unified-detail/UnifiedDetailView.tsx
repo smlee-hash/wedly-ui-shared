@@ -4483,30 +4483,32 @@ export default function UnifiedDetailView({
         <>
           {/* 사업자번호가 없어 이 화면(행 칸)에만 저장하는 분야가 있으면 한 번만 알린다. */}
           {unifiedSources.ownFieldKeys.length > 0 && (
-            <div className="px-4 pt-3">
+            <div className="px-4 pt-3 flex-shrink-0">
               <NoBiznoNotice />
             </div>
           )}
-          <UnifiedHistoryTab
-            key={entryId}
-            sources={unifiedSources.sources}
-            initialFilter={historyFilter}
-            initialPicked={historyPicked}
-            onViewChange={(view) => {
-              setHistoryFilter(view.filter);
-              setHistoryPicked(view.picked);
-            }}
-            contextDomain={contextDomain}
-            currentUserName={userName}
-            ownSource={unifiedCfg.ownSource ?? "erp"}
-            isAdmin={isAdmin}
-            timeFormatter={timeAgo}
-            pollingIntervalMs={5000}
-            enableImagePaste
-            sourceBadge={unifiedCfg.sourceBadge ?? DEFAULT_UNIFIED_SOURCE_BADGE}
-            foreignWriteHint={unifiedCfg.foreignWriteHint}
-            draftId={entryId}
-          />
+          <div className="flex flex-1 min-h-0 flex-col">
+            <UnifiedHistoryTab
+              key={entryId}
+              sources={unifiedSources.sources}
+              initialFilter={historyFilter}
+              initialPicked={historyPicked}
+              onViewChange={(view) => {
+                setHistoryFilter(view.filter);
+                setHistoryPicked(view.picked);
+              }}
+              contextDomain={contextDomain}
+              currentUserName={userName}
+              ownSource={unifiedCfg.ownSource ?? "erp"}
+              isAdmin={isAdmin}
+              timeFormatter={timeAgo}
+              pollingIntervalMs={5000}
+              enableImagePaste
+              sourceBadge={unifiedCfg.sourceBadge ?? DEFAULT_UNIFIED_SOURCE_BADGE}
+              foreignWriteHint={unifiedCfg.foreignWriteHint}
+              draftId={entryId}
+            />
+          </div>
         </>
       ) : error ? null : (
         // 연결부는 상세와 사용자 이름이 다 와야 만든다. 상세를 못 읽었으면 오류 안내가 이미 떠 있으니 빈 칸으로 둔다.
@@ -5042,7 +5044,7 @@ export default function UnifiedDetailView({
                   {basicInfoPanel}
                 </div>
               ) : unifiedOn && activeTab === UNIFIED_HISTORY_TAB ? (
-                <div className="flex-1 min-h-0 overflow-y-auto">
+                <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
                   {unifiedHistoryBody}
                 </div>
               ) : unifiedOn && activeTab === UNIFIED_FILES_TAB ? (
@@ -5318,6 +5320,9 @@ export default function UnifiedDetailView({
   }
 
   // ── 렌더 ──
+  // 통합 「히스토리」 탭은 바깥 본문이 아니라 목록 안쪽만 스크롤되게 높이를 고정한다 —
+  // 안 그러면 자동 맨 아래 스크롤이 위쪽 분야 단추 줄을 헤더 뒤로 밀어 올린다.
+  const compactHistoryFixed = !error && unifiedOn && activeTab === UNIFIED_HISTORY_TAB;
   return (
     <DetailLoadStateProvider rowsLoadFailed={rowsLoadFailed}>
     <FieldOptionsProvider value={adapter.fieldOptions}>
@@ -5329,7 +5334,7 @@ export default function UnifiedDetailView({
       <div className="absolute inset-0 bg-black/30 backdrop-blur-[2px]" />
 
       <div
-        className="relative bg-white shadow-2xl w-full h-full sm:w-[90vw] sm:h-auto sm:max-w-[800px] sm:max-h-[92vh] flex flex-col rounded-none sm:rounded-2xl overflow-hidden animate-modal-in"
+        className={`relative bg-white shadow-2xl w-full h-full sm:w-[90vw] ${compactHistoryFixed ? "sm:h-[92vh]" : "sm:h-auto"} sm:max-w-[800px] sm:max-h-[92vh] flex flex-col rounded-none sm:rounded-2xl overflow-hidden animate-modal-in`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* ── 헤더 ── */}
@@ -5480,7 +5485,7 @@ export default function UnifiedDetailView({
         </div>
 
         {/* ── 본문 ── */}
-        <div className="flex-1 min-h-0 overflow-y-auto">
+        <div className={compactHistoryFixed ? "flex-1 min-h-0 flex flex-col overflow-hidden" : "flex-1 min-h-0 overflow-y-auto"}>
           {/* 오류 */}
           {error && (
             <div className="p-6">
@@ -5515,7 +5520,7 @@ export default function UnifiedDetailView({
 
           {/* 합친 「히스토리」·「파일」 탭 — 오류가 있으면 위의 오류 안내만 보인다(기본정보 탭과 같은 규칙). */}
           {!error && unifiedOn && activeTab === UNIFIED_HISTORY_TAB && (
-            <div className="flex flex-col h-full">{unifiedHistoryBody}</div>
+            <div className="flex flex-col flex-1 min-h-0">{unifiedHistoryBody}</div>
           )}
           {!error && unifiedOn && activeTab === UNIFIED_FILES_TAB && (
             <div className="flex flex-col h-full">
