@@ -286,6 +286,8 @@ export interface UnifiedDetailAdapter {
     SectionSettlementTab: React.ComponentType<any>;
     /** 분야 그룹별 커스텀 편집기. 키 = DomainGroup.key. 제공 시 기본 SectionDetailPanel 대신 렌더(미제공이면 기존 동작). */
     sectionPanels?: Record<string, React.ComponentType<SectionPanelProps>>;
+    /** 기본정보 탭 맨 위(기본정보 입력 칸 바로 위)에 앱이 그리는 상단 추가 부품 — 받는 값은 열린 행. 미제공이거나 신규 등록이면 안 그림. */
+    BasicInfoTopExtra?: React.ComponentType<{ row: Record<string, unknown> }>;
     /** 기본정보 탭 맨 아래(「기본정보 변경 내역」 바로 위)에 앱이 그리는 추가 부품 — 받는 값은 열린 행. 미제공이면 안 그림(하이브: 담당 팀장 변경 기록 NO.663). */
     BasicInfoExtra?: React.ComponentType<{ row: Record<string, unknown> }>;
     /** 분야별 히스토리를 「히스토리」 탭 하나로 합친다(NO.847). 미지정이면 기존 분야별 히스토리 그대로(일루아 불변). */
