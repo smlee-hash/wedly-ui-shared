@@ -1381,7 +1381,7 @@ export function HistoryPanel({
               ? "히스토리를 입력하세요... (Enter로 등록) · 이미지 Ctrl+V로 붙여넣기"
               : "히스토리를 입력하세요... (Enter로 등록)")}
             rows={2}
-            className="flex-1 px-3 py-2 text-[16px] sm:text-[13px] border border-wedly-bd rounded-lg resize-none outline-none focus:ring-2 focus:ring-wedly-accent/20 focus:border-wedly-accent min-h-[96px] max-h-[320px] leading-relaxed overflow-y-auto"
+            className="flex-1 px-3 py-2 text-[16px] sm:text-[13px] border border-wedly-bd rounded-lg resize-none outline-none focus:ring-2 focus:ring-wedly-accent/20 focus:border-wedly-accent min-h-[96px] max-h-[min(320px,35vh)] leading-relaxed overflow-y-auto"
           />
           <button
             onClick={handleSend}
