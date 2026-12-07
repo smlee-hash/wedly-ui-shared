@@ -31,6 +31,8 @@ import {
 export type UnifiedHistoryTabSource = UnifiedHistorySource & {
   /** 단추·딱지·안내에 쓰는 분야 이름 */
   label: string;
+  /** 점 색 자리(0부터). 없으면 sources 순서 — 앱이 분야를 숨겨도 같은 분야는 같은 색이게 한다 */
+  dotIndex?: number;
   /** 부모가 이미 가진 목록 — 읽기가 끝나기 전에 먼저 보여 준다 */
   seed?: UnifiedComment[];
   /**
@@ -81,7 +83,7 @@ export type UnifiedHistoryTabProps = {
   foreignWriteHint?: (filterDomain: string, composeDomain: string) => ReactNode;
 };
 
-/** 분야 점 색 — sources 순서대로 돌려 쓴다. */
+/** 분야 점 색 — 분야가 정한 자리(dotIndex)가 있으면 그 색, 없으면 sources 순서대로 돌려 쓴다. */
 const DOT_CLASSES = [
   "bg-wedly-accent",
   "bg-wedly-green",
@@ -91,7 +93,8 @@ const DOT_CLASSES = [
   "bg-wedly-teal",
   "bg-wedly-orange",
 ];
-const dotClassOf = (index: number) => DOT_CLASSES[index % DOT_CLASSES.length];
+const dotClassOf = (sources: UnifiedHistoryTabSource[], index: number) =>
+  DOT_CLASSES[(sources[index]?.dotIndex ?? index) % DOT_CLASSES.length];
 
 const FILTER_BUTTON_BASE =
   "inline-flex h-[30px] items-center gap-1.5 rounded-full border px-[11px] text-[12px] font-semibold transition-colors";
@@ -282,7 +285,7 @@ export function UnifiedHistoryTab({
               className="inline-flex items-center gap-[5px] rounded-full border border-wedly-bd bg-white px-[7px] py-px text-[10.5px] font-medium text-wedly-t1"
               data-history-domain={source.key}
             >
-              <Dot colorClass={dotClassOf(index)} />
+              <Dot colorClass={dotClassOf(sources, index)} />
               {source.label}
             </span>,
           ]
@@ -348,6 +351,7 @@ export function UnifiedHistoryTab({
           <span
             aria-hidden="true"
             className={`pointer-events-none absolute left-[11px] h-1.5 w-1.5 rounded-full ${dotClassOf(
+              sources,
               sources.findIndex((source) => source.key === compose),
             )}`}
           />
@@ -510,7 +514,7 @@ export function UnifiedHistoryTab({
                 (countsKnown && count === 0 ? " opacity-60" : "")
               }
             >
-              <Dot colorClass={dotClassOf(index)} />
+              <Dot colorClass={dotClassOf(sources, index)} />
               {source.label}
               <span
                 className={

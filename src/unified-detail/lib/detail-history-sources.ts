@@ -11,7 +11,7 @@ import {
   type HistoryPanelApi,
 } from "./comment-history-adapter";
 import type { DomainRowLite } from "./customer-detail";
-import type { DomainGroup } from "./domain-config";
+import { DOMAIN_GROUPS, type DomainGroup } from "./domain-config";
 import {
   createListStoreHistoryAdapter,
   createOwnFieldHistoryIO,
@@ -27,6 +27,12 @@ export const DEFAULT_UNIFIED_SOURCE_BADGE = { label: "HIVE", isForeign: (s?: str
 export type OwnFieldMemory = { base: unknown; written: string; older?: unknown[] };
 
 const OLDER_LIMIT = 20;
+
+/** 점 색 자리 — 보이는 순서가 아니라 공용 분야 순서다. 그래야 하이브처럼 분야를 숨긴 앱에서도 같은 분야가 같은 색이다. */
+function withDotIndex(source: UnifiedHistoryTabSource): UnifiedHistoryTabSource {
+  const dotIndex = DOMAIN_GROUPS.findIndex((group) => group.key === source.key);
+  return dotIndex < 0 ? source : { ...source, dotIndex };
+}
 
 /** 지금 행 값이 이 화면이 이미 덮어쓴 옛 값(저장 시작 때 값·앞 저장 값)이면 true. */
 function isSuperseded(hit: OwnFieldMemory, value: unknown): boolean {
@@ -237,5 +243,5 @@ export function buildDetailHistorySources(input: DetailHistorySourcesInput): Det
     if (!bizno) ownFieldKeys.push(group.key);
   }
 
-  return { sources, ownFieldKeys };
+  return { sources: sources.map(withDotIndex), ownFieldKeys };
 }

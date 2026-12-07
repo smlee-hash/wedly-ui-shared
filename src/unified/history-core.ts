@@ -45,6 +45,18 @@ export type UnifiedComment = {
   recapSkip?: boolean;
 };
 
+/**
+ * 화면에 보일 작성자 이름. 기업인증 변경 같은 자동 기록은 작성자가 author 칸에만 있어,
+ * name 만 읽으면 글 하나 때문에 히스토리 화면 전체가 깨진다(NO.847).
+ * 보여 줄 때만 쓴다 — 본인 글 판정(canEditOrDelete)은 name 그대로 봐서, 자동 기록은 이름이 같아도 본인 글이 아니다.
+ */
+export function commentAuthorName(comment: { name?: unknown; author?: unknown }): string {
+  for (const value of [comment.name, comment.author]) {
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return "이름 없음";
+}
+
 /** 분류(카테고리) 정의 — 탭으로 표시된다. */
 export type HistoryCategoryDef = { id: string; label: string };
 
