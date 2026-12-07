@@ -33,6 +33,12 @@ export type UnifiedHistoryTabSource = UnifiedHistorySource & {
   label: string;
   /** 부모가 이미 가진 목록 — 읽기가 끝나기 전에 먼저 보여 준다 */
   seed?: UnifiedComment[];
+  /**
+   * 이 분야의 씨앗을 아직 모른다(기록이 없다는 뜻이 아니다). 참이면 다른 분야의 씨앗만 먼저 보여 주지 않고
+   * 첫 읽기가 끝날 때까지 불러오는 중으로 둔다 — 다른 분야 씨앗이 빈 목록이면 「기록 없음」이 잠깐 뜨고,
+   * 기록이 있으면 이 분야 글이 나중에 끼어들어 화면이 흔들리기 때문이다.
+   */
+  seedPending?: boolean;
   /** 떠날 때 치던 글을 이 분야로 보내는 통로 */
   sendDraftOnLeave?: (text: string) => void;
   /** 이 분야에 쓸 때만 입력칸 아래에 보이는 조각 */
@@ -227,6 +233,7 @@ export function UnifiedHistoryTab({
   // 모든 분야 읽기가 실패해 읽은 분야가 없을 때는 씨앗을 그대로 둔다.
   const base = useMemo<MergedHistoryItem[] | null>(() => {
     if (uState !== null && uState.loaded.length > 0) return uState.merged;
+    if (sources.some((source) => source.seedPending === true)) return null; // 씨앗을 모르는 분야가 있으면 일부 씨앗만 보이지 않게
     const seeded = sources.flatMap((source) =>
       source.seed !== undefined ? [{ domain: source.key, comments: source.seed }] : [],
     );

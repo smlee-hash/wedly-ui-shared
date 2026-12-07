@@ -177,13 +177,44 @@ describe("buildDetailHistorySources — 순서·자기 분야", () => {
     expect(keysOf(result)).toEqual(["government-subsidy", "certification"]);
   });
 
-  it("자기 분야 행에 댓글 칸이 없거나 배열이 아니면 씨앗은 빈 목록이다", () => {
+  // 목록이 메모 본문을 싣지 않게 되어(2026-12-07), 칸이 없는 줄은 「기록이 없다」가 아니라 「아직 모른다」다.
+  // 빈 목록을 씨앗으로 주면 서버 읽기 전에 「기록 없음」이 잠깐 뜬다 — 씨앗 속성 자체를 두지 않고 모르는 상태임을 알린다.
+  it.each([
+    ["댓글 칸이 없으면", {}],
+    ["댓글 칸이 글자 값이면", { _comments: "깨진 값" }],
+    ["댓글 칸이 null 이면", { _comments: null }],
+    ["댓글 칸이 객체면", { _comments: { id: "c1" } }],
+  ])("자기 분야 행에 %s 씨앗을 주지 않고(seed 속성 자체가 없음) 씨앗을 모른다고 알린다", (_name, row) => {
     const { input } = make({
       groups: [TAX],
-      rowsOf: () => [{ domain: "tax-amendment", domainLabel: "경정청구", entryId: "tax-1", row: { _comments: "깨진 값" } }],
+      rowsOf: () => [{ domain: "tax-amendment", domainLabel: "경정청구", entryId: "tax-1", row }],
     });
 
-    expect(sourceOf(buildDetailHistorySources(input), "tax-amendment").seed).toEqual([]);
+    const tax = sourceOf(buildDetailHistorySources(input), "tax-amendment");
+
+    expect("seed" in tax).toBe(false);
+    expect(tax.seedPending).toBe(true);
+  });
+
+  it("자기 분야 행의 댓글 칸이 빈 배열이면 씨앗은 빈 목록이다 — 기록이 정말 없는 줄이라 바로 보여 준다", () => {
+    const { input } = make({
+      groups: [TAX],
+      rowsOf: () => [{ domain: "tax-amendment", domainLabel: "경정청구", entryId: "tax-1", row: { _comments: [] } }],
+    });
+
+    const tax = sourceOf(buildDetailHistorySources(input), "tax-amendment");
+
+    expect(tax.seed).toEqual([]);
+    expect(tax.seedPending).toBeUndefined();
+  });
+
+  it("자기 분야 행의 댓글 칸이 배열이면 씨앗이 있고 씨앗을 모른다는 표시는 없다", () => {
+    const { input } = make({ groups: [TAX] });
+
+    const tax = sourceOf(buildDetailHistorySources(input), "tax-amendment");
+
+    expect(tax.seed).toHaveLength(2);
+    expect(tax.seedPending).toBeUndefined();
   });
 });
 

@@ -164,6 +164,10 @@ export function buildDetailHistorySources(input: DetailHistorySourcesInput): Det
       const first = rowsOf(group)[0];
       if (!first) continue;
       const rawComments = first.row._comments;
+      // 줄이 메모 본문을 안 싣는 앱(ERP 목록, 2026-12-07)은 칸이 배열이 아니다 — 「기록이 없다」가 아니라 「아직 모른다」이므로
+      // 빈 목록 씨앗 대신 씨앗 속성 자체를 두지 않는다(「기록 없음」이 잠깐 뜨는 것을 막는다). 빈 배열([])은 정말 없는 줄이라 씨앗으로 쓴다.
+      // seedPending 은 다른 분야 씨앗만 먼저 그려졌다가 이 분야 글이 나중에 끼어드는 흔들림을 막는 표시다(UnifiedHistoryTab).
+      const hasSeed = Array.isArray(rawComments);
       // 카톡 보고문은 통로가 있을 때만 단다 — 없으면 속성 자체를 두지 않는다.
       const buildReport = historyApi.buildKakaoReport;
       sources.push({
@@ -172,7 +176,7 @@ export function buildDetailHistorySources(input: DetailHistorySourcesInput): Det
         adapter: makeCommentHistoryAdapter(first.entryId, currentUserName, historyApi, ownSource, onSaved),
         writable: !readOnly,
         poll: true,
-        seed: toUnifiedComments(Array.isArray(rawComments) ? (rawComments as DbComment[]) : []),
+        ...(hasSeed ? { seed: toUnifiedComments(rawComments as DbComment[]) } : { seedPending: true }),
         ...(buildReport
           ? { buildKakaoReport: (originalId: string) => buildReport.call(historyApi, first.entryId, originalId) }
           : {}),

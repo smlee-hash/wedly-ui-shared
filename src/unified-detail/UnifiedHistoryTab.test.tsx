@@ -56,6 +56,7 @@ function makeSource(
     writable?: boolean;
     poll?: boolean;
     seed?: UnifiedComment[];
+    seedPending?: boolean;
     sendDraftOnLeave?: SendDraft;
     adminCanModify?: boolean;
   } = {},
@@ -83,6 +84,7 @@ function makeSource(
     writable: opts.writable ?? true,
     poll: opts.poll,
     seed: opts.seed,
+    seedPending: opts.seedPending,
     sendDraftOnLeave: opts.sendDraftOnLeave,
     adminCanModify: opts.adminCanModify,
     fetch,
@@ -993,6 +995,78 @@ describe("UnifiedHistoryTab — 읽기가 끝나기 전·첫 읽기가 모두 �
     expect(items()).toHaveLength(0);
     expect(filterButtons().map(countOf)).toEqual(["0", "0"]);
     errorSpy.mockRestore();
+  });
+
+  // ── 씨앗을 아직 모르는 분야(seedPending) — 목록이 메모 본문을 싣지 않게 되어(2026-12-07) 생긴 경우 ──
+  // 사업자번호 없는 회사는 다른 분야가 행 칸에서 읽은 씨앗(빈 목록 포함)을 갖는다. 경정청구만 씨앗을 모를 때
+  // 다른 분야 씨앗만 먼저 보이면 「기록 없음」이 잠깐 뜨거나 경정청구 글이 나중에 끼어들어 화면이 흔들린다.
+  it("씨앗을 모르는 분야가 있으면 다른 분야의 씨앗이 먼저 보이지 않고 불러오는 중이다 — 읽기가 끝나면 한꺼번에 보인다", async () => {
+    const taxGate = deferred<HistoryFetchResult>();
+    const govGate = deferred<HistoryFetchResult>();
+    const tax = makeSource("tax", [TAX_ONLY], { seedPending: true });
+    const gov = makeSource("gov", [GOV_ONLY], { seed: [GOV_ONLY] });
+    tax.fetch.mockImplementationOnce(() => taxGate.promise);
+    gov.fetch.mockImplementationOnce(() => govGate.promise);
+    await render([tax, gov]);
+
+    // 읽기 전: 정부지원금 씨앗이 있어도 보이지 않고, 빙글 표시만 있다.
+    expect(shownTexts()).toEqual([]);
+    expect(q(".animate-spin")).not.toBeNull();
+    expect(container.textContent).not.toContain("아직 히스토리가 없습니다");
+
+    await act(async () => {
+      taxGate.resolve({ comments: [TAX_ONLY] });
+      govGate.resolve({ comments: [GOV_ONLY] });
+    });
+    await settle(0);
+
+    expect(q(".animate-spin")).toBeNull();
+    expect(shownTexts()).toEqual([TAX_ONLY.text, GOV_ONLY.text]);
+    expect(filterButtons().map(countOf)).toEqual(["2", "1", "1"]);
+  });
+
+  it("다른 분야의 씨앗이 모두 빈 목록이어도 씨앗을 모르는 분야가 있으면 「기록 없음」이 잠깐 뜨지 않는다", async () => {
+    const taxGate = deferred<HistoryFetchResult>();
+    const tax = makeSource("tax", [TAX_ONLY], { seedPending: true });
+    const gov = makeSource("gov", [], { seed: [] });
+    tax.fetch.mockImplementationOnce(() => taxGate.promise);
+    await render([tax, gov]);
+
+    expect(q(".animate-spin")).not.toBeNull();
+    expect(container.textContent).not.toContain("아직 히스토리가 없습니다");
+    expect(container.textContent).not.toContain("히스토리가 아직 없습니다");
+
+    await act(async () => {
+      taxGate.resolve({ comments: [TAX_ONLY] });
+    });
+    await settle(0);
+
+    expect(q(".animate-spin")).toBeNull();
+    expect(shownTexts()).toEqual([TAX_ONLY.text]);
+  });
+
+  it("씨앗을 모르는 분야의 첫 읽기가 실패해도 영원히 돌지 않는다 — 다른 분야를 읽었으면 그 기록이 보인다", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const tax = makeSource("tax", [TAX_ONLY], { seedPending: true });
+    const gov = makeSource("gov", [GOV_ONLY], { seed: [GOV_ONLY] });
+    tax.fetch.mockRejectedValue(new Error("경정청구 읽기 실패"));
+    await render([tax, gov]);
+
+    expect(q(".animate-spin")).toBeNull();
+    expect(shownTexts()).toEqual([GOV_ONLY.text]);
+    errorSpy.mockRestore();
+  });
+
+  it("씨앗을 모른다는 표시가 없으면 지금처럼 씨앗 있는 분야만 먼저 보인다(보호선)", async () => {
+    const pending = deferred<HistoryFetchResult>();
+    const tax = makeSource("tax", [TAX_ONLY]);
+    const gov = makeSource("gov", [GOV_ONLY], { seed: [GOV_ONLY] });
+    tax.fetch.mockImplementationOnce(() => pending.promise);
+    gov.fetch.mockImplementationOnce(() => pending.promise);
+    await render([tax, gov]);
+
+    expect(shownTexts()).toEqual([GOV_ONLY.text]);
+    expect(q(".animate-spin")).toBeNull();
   });
 });
 
