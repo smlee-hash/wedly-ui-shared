@@ -23,6 +23,7 @@ import {
   hasRenderableRecap,
   kakaoReportFor,
   resolveKakaoSource,
+  type CallLink,
   type UnifiedComment } from "../unified/history-core";
 import { HistoryRecapCard } from "./HistoryRecapCard";
 import { KakaoReportDialog } from "./KakaoReportDialog";
@@ -36,6 +37,15 @@ const KAKAO_AI_TIMEOUT_MS = 60_000;
 const ACTION_REVEAL_GROUP = "inline-flex items-center gap-1 opacity-0 group-hover/comment:opacity-100 focus-within:opacity-100 transition";
 /** 합친 히스토리의 수정·삭제 묶음: 시안대로 평소 흐리게(0.35) 늘 보이고, 올리거나 초점이 오면 선명하게 보인다. */
 const DIM_ACTION_GROUP = "inline-flex items-center gap-1 opacity-[0.35] group-hover/comment:opacity-100 focus-within:opacity-100 transition";
+
+/** 녹음·대화 기록 링크 한 개 — 본문 줄과 정리 카드 위쪽 링크 줄이 같은 모양을 쓴다(NO.811). */
+function renderCallLink(link: CallLink, key: number) {
+  return (
+    <a key={key} href={selfHostedFileUrl(link.url)} target="_blank" rel="noopener noreferrer" className="font-medium text-wedly-accent-ink underline-offset-2 hover:underline">
+      {CALL_LINK_LABEL[link.kind]}
+    </a>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Types
@@ -1159,15 +1169,21 @@ export function HistoryPanel({
               if (callLink) {
                 return (
                   <span key={pi}>
-                    <a href={selfHostedFileUrl(callLink.url)} target="_blank" rel="noopener noreferrer" className="font-medium text-wedly-accent-ink underline-offset-2 hover:underline">
-                      {CALL_LINK_LABEL[callLink.kind]}
-                    </a>
+                    {renderCallLink(callLink, pi)}
                     {tail}
                   </span>
                 );
               }
               return <span key={pi}>{part.value}{tail}</span>;
             });
+            // 정리본 카드는 원본을 접어 두므로, 통화 링크만 따로 모아 카드 위쪽에 바로 보이게 한다(NO.811).
+            const recapCallLinks = hasRenderableRecap(c)
+              ? bodyParts.flatMap((part, pi) => {
+                  if (part.type === "image") return [];
+                  const callLink = parseCallLinkLine(part.value);
+                  return callLink ? [renderCallLink(callLink, pi)] : [];
+                })
+              : [];
             // 합친 히스토리(itemBadges 가 있을 때)만 수정·삭제를 시안대로 흐리게 늘 보이게 한다.
             const integrated = itemBadges !== undefined;
             // 수정·삭제 단추 조각 — 합친 히스토리에서는 흐린 묶음, 그 밖에서는 공유와 같은 묶음에 들어간다.
@@ -1327,7 +1343,7 @@ export function HistoryPanel({
                   </div>
                 ) : hasRenderableRecap(c) ? (
                   /* 정리본이 있으면 카드로. 원본은 카드 안에서 펼쳐 본다. */
-                  <HistoryRecapCard recap={c.recap!}>{bodyNodes}</HistoryRecapCard>
+                  <HistoryRecapCard recap={c.recap!} callLinks={recapCallLinks.length > 0 ? recapCallLinks : undefined}>{bodyNodes}</HistoryRecapCard>
                 ) : (
                   /* R9: render via parseCommentBody — image parts → <img>, text parts → span */
                   <div className="ml-7 text-[13px] text-wedly-t2 whitespace-pre-wrap leading-relaxed bg-wedly-bg-gray rounded-lg px-3 py-2">

@@ -36,9 +36,12 @@ const KIND: Record<RecapKind, KindStyle> = {
 
 export function HistoryRecapCard({
   recap,
+  callLinks,
   children,
 }: {
   recap: CommentRecap;
+  /** 원본 서랍을 펼치지 않아도 보이는 통화 링크 — 해피콜 녹음·대화 기록(NO.811). */
+  callLinks?: ReactNode;
   /** 원본 본문 — 펼쳤을 때 그대로 보여 준다(이미지 줄 포함). */
   children: ReactNode;
 }) {
@@ -46,6 +49,8 @@ export function HistoryRecapCard({
   const k = KIND[safeRecapKind(recap.kind)];
   const Icon = k.icon;
   const { facts, nextSteps } = safeRecapLines(recap);
+  // null·undefined·빈 배열이면 줄을 그리지 않는다.
+  const hasCallLinks = Array.isArray(callLinks) ? callLinks.length > 0 : callLinks != null && callLinks !== false;
 
   return (
     <div className="ml-7 overflow-hidden rounded-xl border border-wedly-bd bg-white shadow-[0_1px_2px_rgba(10,34,68,0.05),0_6px_18px_rgba(10,34,68,0.08)]">
@@ -80,6 +85,11 @@ export function HistoryRecapCard({
             </li>
           ))}
         </ul>
+      )}
+
+      {/* 통화 링크(NO.811) — 원본 서랍을 열지 않아도 녹음·대화 기록을 바로 연다. */}
+      {hasCallLinks && (
+        <div className="mx-3 mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">{callLinks}</div>
       )}
 
       {/* 원본 서랍 — WEDLY 집안 접기/펼치기 문법 그대로다(RoleRatesAdvancedConfig·TemplateHub 실측):
