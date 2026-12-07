@@ -24,10 +24,12 @@ const EMPTY_TEXT = "아직 히스토리가 없습니다";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
     resolve = res;
+    reject = rej;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 let container: HTMLDivElement;
@@ -48,17 +50,25 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function render(rowData: Record<string, unknown> | null | undefined) {
+async function render(
+  rowData: Record<string, unknown> | null | undefined,
+  addComment: HistoryPanelApi["addComment"] = async () => [],
+) {
   const gate = deferred<UnifiedComment[]>();
   const api: HistoryPanelApi = {
     loadComments: vi.fn(() => gate.promise),
-    addComment: vi.fn(async () => []),
+    addComment: vi.fn(addComment),
     uploadImage: vi.fn(async () => ({ url: "/x.png" })),
   };
   await act(async () => {
     root.render(<HistoryPanel pageId="row-1" rowData={rowData} api={api} />);
   });
   return { gate, api };
+}
+/** 없으면 시험을 바로 실패시켜, 어디서 막혔는지 이름으로 알려 준다. */
+function must<T>(value: T | null | undefined, what: string): T {
+  if (value === null || value === undefined) throw new Error(`${what} 을(를) 화면에서 찾지 못했습니다`);
+  return value;
 }
 const spinner = () => container.querySelector(".animate-spin");
 const shown = () => container.textContent ?? "";
@@ -96,5 +106,53 @@ describe("unified-detail/HistoryPanel — 목록 줄의 메모 씨앗", () => {
 
     expect(spinner()).toBeNull();
     expect(shown()).toContain("줄에 실려 온 기록");
+  });
+
+  it("씨앗이 없는 줄의 첫 읽기가 거절되면 빙글 표시가 사라지고 「기록을 불러오지 못했어요」가 보이며 「기록 없음」은 뜨지 않는다", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { gate } = await render({});
+    expect(spinner()?.classList.contains("animate-spin")).toBe(true);
+
+    await act(async () => {
+      gate.reject(new Error("읽기 실패"));
+    });
+
+    expect(spinner()).toBeNull();
+    expect(shown()).toContain("기록을 불러오지 못했어요");
+    expect(shown()).not.toContain(EMPTY_TEXT);
+    errorSpy.mockRestore();
+  });
+
+  it("씨앗이 없는 줄에서 첫 읽기가 끝나기 전에 글을 등록하면 빙글 표시 없이 새 글이 바로 보이고, 늦게 도착한 옛 읽기 결과가 새 글을 지우지 않는다", async () => {
+    const NEW: UnifiedComment = { id: "n1", name: "홍길동", text: "방금 등록한 기록", createdAt: AT, source: "erp" };
+    const { gate, api } = await render({}, async () => [NEW]);
+    expect(spinner()?.classList.contains("animate-spin")).toBe(true);
+
+    const textarea = must(
+      [...container.querySelectorAll("textarea")].find((t) => t.placeholder.includes("히스토리를 입력하세요")),
+      "입력칸",
+    );
+    const setValue = must(Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set, "textarea value 설정자");
+    await act(async () => {
+      setValue.call(textarea, "방금 등록한 기록");
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const sendButton = must([...container.querySelectorAll("button")].find((b) => b.textContent === "등록"), "등록 단추");
+    await act(async () => {
+      sendButton.click();
+    });
+
+    expect(api.addComment).toHaveBeenCalledTimes(1);
+    expect(spinner()).toBeNull();
+    expect(shown()).toContain("방금 등록한 기록");
+
+    // 등록보다 먼저 출발한 첫 읽기가 이제 옛 목록(빈 배열)으로 끝난다 — 새 글이 그대로 남아야 한다.
+    await act(async () => {
+      gate.resolve([]);
+    });
+
+    expect(spinner()).toBeNull();
+    expect(shown()).toContain("방금 등록한 기록");
+    expect(shown()).not.toContain(EMPTY_TEXT);
   });
 });

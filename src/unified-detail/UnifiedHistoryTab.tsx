@@ -464,6 +464,8 @@ export function UnifiedHistoryTab({
   }, [buildKakaoReport, sources, byId, adapter]);
 
   const total = base === null ? 0 : base.length;
+  // 씨앗도 읽은 결과도 아직 없으면(base 가 null) 건수를 모르는 것이다 — 「0」 으로 보이거나 0건처럼 흐려지지 않게 한다.
+  const countsKnown = base !== null;
 
   return (
     <div className="relative flex h-full min-h-0 flex-col" data-unified-history-tab="">
@@ -481,8 +483,13 @@ export function UnifiedHistoryTab({
           className={FILTER_BUTTON_BASE + (activeFilter === ALL_DOMAIN_FILTER ? FILTER_BUTTON_PRESSED : FILTER_BUTTON_IDLE)}
         >
           전체
+          {/* 모를 때는 자리만 두고 가린다(invisible) — 단추 폭이 흔들리지 않게 */}
           <span
-            className={activeFilter === ALL_DOMAIN_FILTER ? "tabular-nums text-wedly-accent-ink" : "tabular-nums text-wedly-muted"}
+            className={
+              (activeFilter === ALL_DOMAIN_FILTER ? "tabular-nums text-wedly-accent-ink" : "tabular-nums text-wedly-muted") +
+              (countsKnown ? "" : " invisible")
+            }
+            data-count-pending={countsKnown ? undefined : ""}
           >
             {total}
           </span>
@@ -500,12 +507,20 @@ export function UnifiedHistoryTab({
               className={
                 FILTER_BUTTON_BASE +
                 (pressed ? FILTER_BUTTON_PRESSED : FILTER_BUTTON_IDLE) +
-                (count === 0 ? " opacity-60" : "")
+                (countsKnown && count === 0 ? " opacity-60" : "")
               }
             >
               <Dot colorClass={dotClassOf(index)} />
               {source.label}
-              <span className={pressed ? "tabular-nums text-wedly-accent-ink" : "tabular-nums text-wedly-muted"}>{count}</span>
+              <span
+                className={
+                  (pressed ? "tabular-nums text-wedly-accent-ink" : "tabular-nums text-wedly-muted") +
+                  (countsKnown ? "" : " invisible")
+                }
+                data-count-pending={countsKnown ? undefined : ""}
+              >
+                {count}
+              </span>
             </button>
           );
         })}

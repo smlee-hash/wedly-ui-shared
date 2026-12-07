@@ -1068,6 +1068,60 @@ describe("UnifiedHistoryTab — 읽기가 끝나기 전·첫 읽기가 모두 �
     expect(shownTexts()).toEqual([GOV_ONLY.text]);
     expect(q(".animate-spin")).toBeNull();
   });
+
+  it("건수를 아직 모르는 동안(읽기 전·씨앗 없음)에는 단추 숫자가 보이지 않고 0건처럼 흐려지지도 않는다 — 읽기가 끝나면 숫자가 나타나고 0건 분야만 흐려진다", async () => {
+    const taxGate = deferred<HistoryFetchResult>();
+    const govGate = deferred<HistoryFetchResult>();
+    const certGate = deferred<HistoryFetchResult>();
+    const tax = makeSource("tax", [TAX_ONLY], { seedPending: true });
+    const gov = makeSource("gov", [GOV_ONLY], { seed: [GOV_ONLY] });
+    const cert = makeSource("cert", []);
+    tax.fetch.mockImplementationOnce(() => taxGate.promise);
+    gov.fetch.mockImplementationOnce(() => govGate.promise);
+    cert.fetch.mockImplementationOnce(() => certGate.promise);
+    await render([tax, gov, cert]);
+
+    // 읽기 전: 모든 단추(전체 + 분야 셋)의 숫자 칸이 자리는 두고 가려져 있고, 어느 단추도 흐리지 않다.
+    const before = filterButtons();
+    expect(before).toHaveLength(4);
+    for (const button of before) {
+      const numberSpan = must(button.lastElementChild, "숫자 칸");
+      expect(numberSpan.classList.contains("invisible")).toBe(true);
+      expect(numberSpan.hasAttribute("data-count-pending")).toBe(true);
+      expect(button.className).not.toContain("opacity-60");
+    }
+
+    await act(async () => {
+      taxGate.resolve({ comments: [TAX_ONLY] });
+      govGate.resolve({ comments: [GOV_ONLY] });
+      certGate.resolve({ comments: [] });
+    });
+    await settle(0);
+
+    // 읽은 뒤: 가림이 사라지고 숫자가 맞으며, 0건인 분야(인증)만 흐리다.
+    const after = filterButtons();
+    expect(after.map(countOf)).toEqual(["2", "1", "1", "0"]);
+    for (const button of after) {
+      const numberSpan = must(button.lastElementChild, "숫자 칸");
+      expect(numberSpan.classList.contains("invisible")).toBe(false);
+      expect(numberSpan.hasAttribute("data-count-pending")).toBe(false);
+    }
+    expect(after.map((button) => button.className.includes("opacity-60"))).toEqual([false, false, false, true]);
+  });
+
+  it("씨앗을 모르는 분야와 씨앗 있는 분야의 첫 읽기가 모두 거절되어도 영원히 돌지 않고 「기록을 불러오지 못했어요」가 보인다", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const tax = makeSource("tax", [TAX_ONLY], { seedPending: true });
+    const gov = makeSource("gov", [GOV_ONLY], { seed: [GOV_ONLY] });
+    tax.fetch.mockRejectedValue(new Error("경정청구 읽기 실패"));
+    gov.fetch.mockRejectedValue(new Error("정부지원금 읽기 실패"));
+    await render([tax, gov]);
+    await settle(10_000);
+
+    expect(q(".animate-spin")).toBeNull();
+    expect(container.textContent).toContain("기록을 불러오지 못했어요");
+    errorSpy.mockRestore();
+  });
 });
 
 describe("UnifiedHistoryTab — 떠날 때 보내기·카톡 보고", () => {

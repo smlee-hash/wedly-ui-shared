@@ -298,6 +298,16 @@ export function HistoryPanel({
   // 한 번이라도 제대로 불러온 적이 있나 — 자동 새로고침이 한 번 삐끗했다고 입력칸을 없애면
   // 치던 글이 통째로 날아간다(적대적 검토 지적). 첫 불러오기 실패만 잠근다.
   const [everLoaded, setEverLoaded] = useState(false);
+  // 등록·수정·삭제가 서버에 성공한 횟수 — 그보다 먼저 출발한 읽기 결과를 버리는 데 쓴다(fetchComments).
+  const writeSeqRef = useRef(0);
+  // 저장 응답은 서버가 돌려준 최신 목록 전체다. 첫 읽기가 끝나기 전에 쓴 글도 「불러오는 중」 뒤에 가리지 않고 바로 보인다.
+  const applySavedList = useCallback((updated: UnifiedComment[]) => {
+    writeSeqRef.current += 1;
+    setComments(updated);
+    setLoading(false);
+    setEverLoaded(true);
+    setSelfLoadError(null);
+  }, []);
   // ★부모가 준 목록이 실제로 바뀌면 따라간다(2026-08-26). 내용이 같으면 흔들지 않는다.
   //  전에는 첫 그림 때 한 번만 쓰여서, 저장 실패로 부모가 목록을 되돌려도 화면엔 글이 남았다.
   const seedSig = useMemo(
@@ -386,7 +396,7 @@ export function HistoryPanel({
     try {
       // R4: use adapter.edit
       const updated = await adapter.edit({ commentId: savedId, text });
-      setComments(updated);
+      applySavedList(updated);
       // 저장하는 사이 단추가 눌려 이 칸이 닫히고 다른 칸이 열렸으면 그 칸은 닫지 않는다.
       if (editingCommentIdRef.current === savedId && editResetKeyRef.current === resetKeyAtStart) cancelEdit();
     } catch (err) {
@@ -412,7 +422,7 @@ export function HistoryPanel({
     try {
       // R4: use adapter.remove
       const updated = await adapter.remove({ commentId: c.id });
-      setComments(updated);
+      applySavedList(updated);
       onCountChange?.(updated.length);
     } catch (err) {
       doAlert(saveFailureMessage(err, "히스토리 삭제"), { title: "삭제 실패" });
@@ -519,8 +529,11 @@ export function HistoryPanel({
 
   // R4: adapter.fetch instead of raw fetch
   const fetchComments = useCallback(async () => {
+    // 읽기가 출발한 뒤 등록·수정·삭제가 끝났으면 이 읽기 결과는 그보다 옛것이다 — 방금 쓴 글을 지우지 않게 버린다.
+    const writesAtStart = writeSeqRef.current;
     try {
       const r = await adapter.fetch();
+      if (writeSeqRef.current !== writesAtStart) return;
       setComments(r.comments);
       if (r.latestMemo !== undefined) setLatestMemo(r.latestMemo);
       if (r.memoCount !== undefined) setMemoCount(r.memoCount);
@@ -528,6 +541,8 @@ export function HistoryPanel({
       setSelfLoadError(null);
       setEverLoaded(true);
     } catch (err) {
+      // 실패한 읽기보다 뒤에 끝난 저장이 이미 서버 목록을 받아 왔다 — 옛 실패로 오류 상자를 띄우지 않는다.
+      if (writeSeqRef.current !== writesAtStart) return;
       // ★전에는 여기서 기록만 남기고 빈 목록을 그대로 뒀다 — 사용자는 "기록 0건"으로 읽었다.
       console.error("Failed to fetch comments:", err);
       setSelfLoadError(loadFailureMessage(err));
@@ -777,7 +792,7 @@ export function HistoryPanel({
         throw err;
       }
       forceScrollRef.current = true; // 내가 방금 쓴 기록은 위치와 상관없이 보여 준다
-      setComments(updated);
+      applySavedList(updated);
       setScrollTick((t) => t + 1); // 돌아온 목록이 이미 화면의 그 배열이어도 맨 아래로 내리는 효과를 다시 돌린다
       onCountChange?.(updated.length);
       setDraft("");
