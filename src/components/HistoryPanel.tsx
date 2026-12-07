@@ -15,6 +15,8 @@ import { saveFailureMessage, loadFailureMessage } from "../lib/persist-failure";
 import { readDraft, writeDraft, clearDraft, shouldRestoreDraft, isDraftExpired } from "../lib/history-draft";
 import {
   parseCommentBody,
+  parseCallLinkLine,
+  CALL_LINK_LABEL,
   appendImageLines,
   historyThumbnailUrl,
   canEditOrDelete as coreCanEditOrDelete,
@@ -1142,16 +1144,30 @@ export function HistoryPanel({
             // 합친 히스토리가 이름 뒤에 달 딱지(없으면 null)
             const extraBadges = itemBadges ? itemBadges(c) : null;
             // R9 본문 조각 — 정리 카드의 「원본 펼침」과 기존 렌더가 **같은 것**을 쓰게 한 번만 만든다.
-            const bodyNodes = bodyParts.map((part, pi) =>
-              part.type === "image" ? (
-                <a key={pi} href={selfHostedFileUrl(part.url)} target="_blank" rel="noopener noreferrer" className="block my-1">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={historyThumbnailUrl(selfHostedFileUrl(part.url))} alt="첨부 이미지" className="max-w-full max-h-60 rounded-lg border border-wedly-bd hover:opacity-90 transition-opacity cursor-pointer" />
-                </a>
-              ) : (
-                <span key={pi}>{part.value}{pi < bodyParts.length - 1 ? "\n" : ""}</span>
-              )
-            );
+            const bodyNodes = bodyParts.map((part, pi) => {
+              if (part.type === "image") {
+                return (
+                  <a key={pi} href={selfHostedFileUrl(part.url)} target="_blank" rel="noopener noreferrer" className="block my-1">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={historyThumbnailUrl(selfHostedFileUrl(part.url))} alt="첨부 이미지" className="max-w-full max-h-60 rounded-lg border border-wedly-bd hover:opacity-90 transition-opacity cursor-pointer" />
+                  </a>
+                );
+              }
+              const tail = pi < bodyParts.length - 1 ? "\n" : "";
+              // 해피콜 통화 정리 글의 녹음·대화 기록 줄(NO.811) — 주소 글자 대신 새 창으로 여는 링크.
+              const callLink = parseCallLinkLine(part.value);
+              if (callLink) {
+                return (
+                  <span key={pi}>
+                    <a href={selfHostedFileUrl(callLink.url)} target="_blank" rel="noopener noreferrer" className="font-medium text-wedly-accent-ink underline-offset-2 hover:underline">
+                      {CALL_LINK_LABEL[callLink.kind]}
+                    </a>
+                    {tail}
+                  </span>
+                );
+              }
+              return <span key={pi}>{part.value}{tail}</span>;
+            });
             // 합친 히스토리(itemBadges 가 있을 때)만 수정·삭제를 시안대로 흐리게 늘 보이게 한다.
             const integrated = itemBadges !== undefined;
             // 수정·삭제 단추 조각 — 합친 히스토리에서는 흐린 묶음, 그 밖에서는 공유와 같은 묶음에 들어간다.

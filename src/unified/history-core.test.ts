@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import {
   parseCommentBody,
+  parseCallLinkLine,
+  CALL_LINK_LABEL,
   appendImageLines,
   historyThumbnailUrl,
   canEditOrDelete,
@@ -55,6 +57,46 @@ describe("parseCommentBody — 본문 줄 파싱(이미지/텍스트)", () => {
   it("이미지 줄 앞뒤 공백 허용", () => {
     expect(parseCommentBody("[이미지]   https://x/b.jpg  ")).toEqual([
       { type: "image", url: "https://x/b.jpg" },
+    ]);
+  });
+});
+
+// 노션 NO.811 — Vera 해피콜 통화 정리 글이 「통화:」 줄 아래에 남기는 녹음·대화 기록 줄을 히스토리에서 바로 연다.
+describe("parseCallLinkLine — 녹음·대화 기록 줄 읽기", () => {
+  it("[녹음] 줄 → 녹음 링크", () => {
+    expect(parseCallLinkLine("[녹음] https://erp.wedly.kr/api/upload/abc")).toEqual({
+      kind: "recording",
+      url: "https://erp.wedly.kr/api/upload/abc",
+    });
+  });
+  it("[대화 기록] 줄 → 대화 기록 링크(앞뒤 공백 허용)", () => {
+    expect(parseCallLinkLine("  [대화 기록] https://tiro.ooo/n/xyz?a=1  ")).toEqual({
+      kind: "transcript",
+      url: "https://tiro.ooo/n/xyz?a=1",
+    });
+  });
+  it("줄 전체가 그 모양이 아니면 글자 그대로(가운데 표시·뒤에 다른 글)", () => {
+    expect(parseCallLinkLine("통화: [녹음] https://x/a")).toBeNull();
+    expect(parseCallLinkLine("[녹음] https://x/a 다시 듣기")).toBeNull();
+    expect(parseCallLinkLine("[녹음]https://x/a")).toBeNull();
+    expect(parseCallLinkLine("[녹음] ")).toBeNull();
+    expect(parseCallLinkLine("")).toBeNull();
+  });
+  it("http(s) 가 아닌 주소는 링크로 보지 않는다", () => {
+    expect(parseCallLinkLine("[녹음] javascript:alert(1)")).toBeNull();
+    expect(parseCallLinkLine("[대화 기록] ftp://x/a")).toBeNull();
+    expect(parseCallLinkLine("[녹음] https://")).toBeNull();
+  });
+  it("이미지 줄은 이 함수가 읽지 않는다(이미지는 parseCommentBody 몫)", () => {
+    expect(parseCallLinkLine("[이미지] https://x/a.png")).toBeNull();
+  });
+  it("단추 이름", () => {
+    expect(CALL_LINK_LABEL).toEqual({ recording: "녹음 듣기", transcript: "대화 기록 열기" });
+  });
+  it("parseCommentBody 결과는 그대로 — 녹음 줄도 text 조각(다른 앱의 조각 처리를 깨지 않는다)", () => {
+    expect(parseCommentBody("통화: 11/24\n[녹음] https://x/a")).toEqual([
+      { type: "text", value: "통화: 11/24" },
+      { type: "text", value: "[녹음] https://x/a" },
     ]);
   });
 });
