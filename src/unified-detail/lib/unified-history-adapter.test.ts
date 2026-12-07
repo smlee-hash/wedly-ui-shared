@@ -653,6 +653,24 @@ describe("createUnifiedHistoryAdapter", () => {
     erp.reads[1].resolve({ comments: frozenList(ERP_ONLY, SHARED, { ...NEWER, text: "고친 글" }) });
     expect(ids((await next).comments)).toEqual(["s1", "e1", "n1"]);
   });
+
+  it("21 draftCheckTexts: 분야 단추가 걸려 있어도 읽은 분야의 글 전부(작성 시각 순, 같은 기록은 한 건)를 담는다 — 보이는 목록은 그 분야만이다", async () => {
+    const erp = fakeDomain("erp");
+    const hive = fakeDomain("hive");
+    const { adapter, view } = build([erp, hive]);
+    const all = await readFirst(adapter, [
+      [erp, [ERP_ONLY, SHARED]],
+      [hive, [HIVE_ONLY, SHARED]],
+    ]);
+    // 「전체」일 때는 보이는 목록과 대조용 글이 같은 글이다.
+    expect(all.draftCheckTexts).toEqual([SHARED.text, ERP_ONLY.text, HIVE_ONLY.text]);
+
+    view.filter = "hive";
+    const filtered = await adapter.fetch();
+    expect(ids(filtered.comments)).toEqual(["s1", "h1"]);
+    // erp 에만 있는 글(ERP_ONLY)도 대조용 글에 들어 있다.
+    expect(filtered.draftCheckTexts).toEqual([SHARED.text, ERP_ONLY.text, HIVE_ONLY.text]);
+  });
 });
 
 describe("createUnifiedHistoryAdapter — onModified(고친 뒤 알림)", () => {

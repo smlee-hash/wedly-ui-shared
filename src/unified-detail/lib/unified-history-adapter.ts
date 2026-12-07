@@ -181,7 +181,9 @@ export function createUnifiedHistoryAdapter(opts: UnifiedHistoryAdapterOptions):
     if (lists.length === 0 && firstError) throw firstError.reason;
 
     const filter = getFilter();
-    const result: HistoryFetchResult = { comments: filterByDomain(mergedNow(), filter) };
+    const merged = mergedNow();
+    // 되살리기 대조는 분야 단추와 상관없이 읽은 분야의 글 전부로 한다 — 거른 목록만 주면 다른 분야에 이미 들어간 글을 또 되살린다.
+    const result: HistoryFetchResult = { comments: filterByDomain(merged, filter), draftCheckTexts: merged.map((c) => c.text) };
     if (memo) {
       // 메모는 그 분야 것이라, 다른 분야 단추에서는 비워서 보여 준다.
       const shown = filter === ALL_DOMAIN_FILTER || filter === memo.domain;

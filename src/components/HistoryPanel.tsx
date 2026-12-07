@@ -75,7 +75,17 @@ export const CATEGORY_TAB_KEY = "wedly-hive-history-category-last";
 // Adapter types (R2)
 // ---------------------------------------------------------------------------
 
-export type HistoryFetchResult = { comments: UnifiedComment[]; latestMemo?: string; memoCount?: number };
+export type HistoryFetchResult = {
+  comments: UnifiedComment[];
+  latestMemo?: string;
+  memoCount?: number;
+  /**
+   * 담아 둔 글(쓰다 만 글)을 되살릴지 대조할 서버의 글 전부 — 화면이 분야 단추로 거른 `comments` 가 아니다.
+   * 없으면 `comments` 로 대조한다. 거른 목록만 보면 다른 분야에 이미 들어간 글을 「서버에 없다」로 보고
+   * 작성칸에 되살려 지금 분야로 또 올라간다(2026-12-07 리뷰).
+   */
+  draftCheckTexts?: string[];
+};
 
 export type HistoryAdapter = {
   fetch: () => Promise<HistoryFetchResult>;
@@ -298,6 +308,8 @@ export function HistoryPanel({
   // 한 번이라도 제대로 불러온 적이 있나 — 자동 새로고침이 한 번 삐끗했다고 입력칸을 없애면
   // 치던 글이 통째로 날아간다(적대적 검토 지적). 첫 불러오기 실패만 잠근다.
   const [everLoaded, setEverLoaded] = useState(false);
+  /** 마지막으로 성공한 서버 읽기의 글 전부 — 담아 둔 글 되살리기는 씨앗이 아니라 이것과 대조한다. */
+  const lastReadTextsRef = useRef<string[]>([]);
   // ★부모가 준 목록이 실제로 바뀌면 따라간다(2026-08-26). 내용이 같으면 흔들지 않는다.
   //  전에는 첫 그림 때 한 번만 쓰여서, 저장 실패로 부모가 목록을 되돌려도 화면엔 글이 남았다.
   const seedSig = useMemo(
@@ -521,6 +533,7 @@ export function HistoryPanel({
   const fetchComments = useCallback(async () => {
     try {
       const r = await adapter.fetch();
+      lastReadTextsRef.current = r.draftCheckTexts ?? r.comments.map((c) => c.text);
       setComments(r.comments);
       if (r.latestMemo !== undefined) setLatestMemo(r.latestMemo);
       if (r.memoCount !== undefined) setMemoCount(r.memoCount);
@@ -562,26 +575,38 @@ export function HistoryPanel({
   const restoredRef = useRef(false);
   /** 떠날 때 보내기를 이미 걸었나 — 브라우저가 떠남 신호를 두 번 줘도 한 번만 보낸다. */
   const sentOnLeaveRef = useRef(false);
+  // ★담아 둔 글이 있으면 ① 의 대조가 끝날 때까지 작성칸을 잠근다(2026-12-07 리뷰). 씨앗 패널은 목록이 다 보여
+  //  작성칸이 빈 채 열린 것처럼 보이는데, 그 사이 치면 ② 가 담아 둔 글을 덮어 쓰다 만 글을 잃는다.
+  //  서버 그리기와 첫 그림을 맞추려고 처음엔 false 로 두고 그리기 직전(layout effect)에 잠근다.
+  const [draftChecking, setDraftChecking] = useState(false);
+  useLayoutEffect(() => {
+    if (draftId && !restoredRef.current && readDraft(draftId)) setDraftChecking(true);
+  }, [draftId]);
 
   // ① 다시 열었을 때: 담아 둔 글이 서버에 없으면 입력칸에 되살린다.
   useEffect(() => {
-    if (!draftId || restoredRef.current || loading) return;
+    // ★씨앗(seedComments)을 받은 패널은 loading 이 처음부터 false 라서, 첫 서버 읽기 전에 씨앗만 보고 판단하면
+    //  떠날 때 이미 보낸 글이 씨앗에 없어 「서버에 없다」로 보고 작성칸에 되살려 두 번 올라간다(2026-12-07 화면 검토 지적).
+    //  첫 읽기가 성공할 때까지 기다린다 — 읽기가 계속 실패하면 담아 둔 글은 지우지 않고 그대로 둔다(되살리지도 않는다).
+    if (!draftId || restoredRef.current || loading || !everLoaded) return;
     // ★못 불러온 상태의 빈 목록을 "서버에 없다"로 믿으면, 이미 등록된 글을 또 되살려
     //  사용자가 보내기를 누르는 순간 같은 글이 2건이 된다(적대적 검토 지적).
     if (shownLoadError) return;
     restoredRef.current = true;
+    setDraftChecking(false);
     const saved = readDraft(draftId);
     if (!saved) return;
     if (isDraftExpired(saved, Date.now())) {
       clearDraft(draftId);
       return;
     }
-    if (!shouldRestoreDraft(saved.text, comments.map((c) => c.text))) {
+    // 화면 목록(comments)은 분야 단추로 걸러졌을 수 있다 — 서버에서 읽은 글 전부와 대조한다.
+    if (!shouldRestoreDraft(saved.text, lastReadTextsRef.current)) {
       clearDraft(draftId); // 떠날 때 보낸 것이 실제로 들어갔다 — 담아 둔 것을 버린다
       return;
     }
     setDraft((cur) => (cur.trim() ? cur : saved.text));
-  }, [draftId, loading, comments, shownLoadError]);
+  }, [draftId, loading, everLoaded, shownLoadError]);
 
   // ② 치는 동안 계속 담아 둔다(잠깐 쉬었다 담아 두어 글자마다 저장하지 않게).
   useEffect(() => {
@@ -730,7 +755,7 @@ export function HistoryPanel({
     // R9: allow send when image present even if draft empty
     const hasText = draft.trim().length > 0;
     const hasImages = enableImagePaste && pastedImages.length > 0;
-    if ((!hasText && !hasImages) || sending || uploading || locked) return;
+    if ((!hasText && !hasImages) || sending || uploading || locked || draftChecking) return;
     setSending(true);
     // ★올린 이미지 주소까지 합친 본문. 저장이 실패하면 이걸 통째로 입력칸에 되살린다
     //  (이미지는 이미 올라가 미리보기가 지워졌으므로, 본문만 되살리면 이미지 줄이 사라진다).
@@ -1362,7 +1387,13 @@ export function HistoryPanel({
           <textarea
             ref={textareaRef}
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            // 담아 둔 글을 서버와 대조하는 동안은 치지 못하게 잠근다 — 그 전에 치면 담아 둔 글을 덮어 쓰다 만 글을 잃는다.
+            readOnly={draftChecking}
+            // readOnly 는 사람 입력만 막고 자동채움·확장 프로그램이 쏘는 input 신호는 그대로 온다 — 여기서도 막는다.
+            onChange={(e) => {
+              if (draftChecking) return;
+              setDraft(e.target.value);
+            }}
             onKeyDown={(e) => {
               // 한글 등 IME 조합 중 Enter는 무시 — 조합이 안 끝난 상태로 등록하면
               // 마지막 글자(예: "히스토리"의 "리")가 따로 또 등록되는 중복 입력 버그 방지.
@@ -1373,10 +1404,12 @@ export function HistoryPanel({
               }
             }}
             // R9: onPaste active only when enableImagePaste
-            onPaste={enableImagePaste ? handlePaste : undefined}
+            // 대조 중에 붙여넣으면 이미지·글이 담아 둔 글을 덮으므로 붙여넣기도 막는다.
+            onPaste={draftChecking ? undefined : enableImagePaste ? handlePaste : undefined}
             // R9: placeholder appends image hint when enableImagePaste
             // 앱이 안내문을 주면 그 글이 먼저다
-            placeholder={composerPlaceholder ?? (enableImagePaste
+            // 대조 중에는 왜 못 치는지 알리는 안내를 먼저 보여 준다.
+            placeholder={draftChecking ? "쓰다 만 글을 확인하는 중입니다…" : composerPlaceholder ?? (enableImagePaste
               ? "히스토리를 입력하세요... (Enter로 등록) · 이미지 Ctrl+V로 붙여넣기"
               : "히스토리를 입력하세요... (Enter로 등록)")}
             rows={2}
@@ -1385,7 +1418,8 @@ export function HistoryPanel({
           <button
             onClick={handleSend}
             // R9: allow send when image present even if draft empty
-            disabled={(!draft.trim() && !(enableImagePaste && pastedImages.length > 0)) || sending || uploading}
+            // 대조가 끝나기 전에 등록하면 담아 둔 글을 덮거나 지우므로 등록도 막는다.
+            disabled={(!draft.trim() && !(enableImagePaste && pastedImages.length > 0)) || sending || uploading || draftChecking}
             className="self-end px-3 py-2 text-[13px] font-medium text-white bg-wedly-accent rounded-lg hover:bg-wedly-accent/90 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
             {uploading ? "업로드..." : sending ? "..." : "등록"}
