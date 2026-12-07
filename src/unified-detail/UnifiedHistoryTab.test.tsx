@@ -1643,4 +1643,17 @@ describe("UnifiedHistoryTab — 분야 점 색", () => {
     expect(dotOf("cert").className).toBe("h-1.5 w-1.5 shrink-0 rounded-full bg-wedly-purple");
     expect(dotOf("extra").className).toBe("h-1.5 w-1.5 shrink-0 rounded-full bg-wedly-gold-ink");
   });
+
+  it("점 색 자리(dotIndex)를 받은 분야는 셋째로 보여도 단추·딱지·기록할 곳이 그 색이다", async () => {
+    const set = makeSet({ certList: [mk("c-cert", "인증에만 있는 기록", 4)] });
+    await render(set.sources.map((source) => (source.key === "cert" ? { ...source, dotIndex: 3 } : source)));
+
+    const button = must(filterButton("cert").querySelector('span[aria-hidden="true"]'), "cert 점");
+    expect(button.className).toBe("h-1.5 w-1.5 shrink-0 rounded-full bg-wedly-gold-ink");
+    const badges = qAll('span[data-history-domain="cert"] > span[aria-hidden="true"]');
+    expect(badges.map((badge) => badge.className)).toEqual(["h-1.5 w-1.5 shrink-0 rounded-full bg-wedly-gold-ink"]);
+    await pickCompose("cert");
+    const compose = must(qAll("[data-history-compose] > span.relative > span")[0], "기록할 곳 점");
+    expect(compose.className).toBe("pointer-events-none absolute left-[11px] h-1.5 w-1.5 rounded-full bg-wedly-gold-ink");
+  });
 });

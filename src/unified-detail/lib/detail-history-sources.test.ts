@@ -892,3 +892,22 @@ describe("DEFAULT_UNIFIED_SOURCE_BADGE", () => {
     expect(DEFAULT_UNIFIED_SOURCE_BADGE.isForeign(undefined)).toBe(false);
   });
 });
+
+describe("buildDetailHistorySources — 점 색 자리", () => {
+  it("노무를 숨긴 앱에서도 기업인증·특허 점 색 자리는 공용 분야 순서 그대로다", () => {
+    const { input } = make({
+      groups: [TAX, GOV, { key: "cert", label: "기업인증", domains: ["cert"] }, PATENT],
+    });
+    expect(buildDetailHistorySources(input).sources.map((s) => [s.key, s.dotIndex])).toEqual([
+      ["tax-amendment", 0],
+      ["government-subsidy", 1],
+      ["cert", 3],
+      ["patent", 4],
+    ]);
+  });
+
+  it("공용 분야가 아니면 점 색 자리를 정하지 않는다(보이는 순서 색)", () => {
+    const { input } = make({ groups: [TAX, CERT] });
+    expect(sourceOf(buildDetailHistorySources(input), CERT.key).dotIndex).toBeUndefined();
+  });
+});

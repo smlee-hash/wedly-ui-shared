@@ -18,6 +18,7 @@ import {
   appendImageLines,
   historyThumbnailUrl,
   canEditOrDelete as coreCanEditOrDelete,
+  commentAuthorName,
   hasRenderableRecap,
   kakaoReportFor,
   resolveKakaoSource,
@@ -1198,11 +1199,11 @@ export function HistoryPanel({
                 <div className="flex items-center gap-2 mb-1">
                   <div className={cn(
                     "w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-bold text-white flex-shrink-0",
-                    getUserColor(c.name)
+                    getUserColor(commentAuthorName(c))
                   )}>
-                    {c.name.charAt(0)}
+                    {commentAuthorName(c).charAt(0)}
                   </div>
-                  <span className="text-[12px] font-medium text-wedly-t1">{c.name}</span>
+                  <span className="text-[12px] font-medium text-wedly-t1">{commentAuthorName(c)}</span>
                   {/* 합친 히스토리의 분야 딱지 — 이름 바로 뒤, 출처 딱지 앞. 없으면 묶음 요소도 안 그린다. */}
                   {extraBadges !== null && extraBadges !== undefined && (
                     <span className="inline-flex items-center gap-1" data-history-badges="">{extraBadges}</span>
@@ -1485,7 +1486,7 @@ export function HistoryPanel({
         loading={kakaoDialog?.loading ?? false}
         text={kakaoDialog?.text ?? ""}
         source={kakaoDialog?.source ?? "none"}
-        subtitle={kakaoDialog ? `${kakaoDialog.comment.name ?? ""} · ${tf(kakaoDialog.comment.createdAt)} 기록에서`.trim() : undefined}
+        subtitle={kakaoDialog ? `${commentAuthorName(kakaoDialog.comment)} · ${tf(kakaoDialog.comment.createdAt)} 기록에서`.trim() : undefined}
         onClose={closeKakao}
         onCopy={copyText}
       />
