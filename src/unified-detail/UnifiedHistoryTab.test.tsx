@@ -1064,7 +1064,7 @@ describe("UnifiedHistoryTab — 떠날 때 보내기·카톡 보고", () => {
   // 통합 히스토리에서 보관함 분야에 씨앗이 없는 모습). 두 분야 읽기를 약속으로 늦게 풀어, 첫 그림은 씨앗만 있는 상태로 둔다.
   const REOPEN_DRAFT_ID = "uh-test-draft";
   const REOPEN_TEXT = "치다 만 글";
-  async function renderReopened(serverHasText: boolean) {
+  async function renderReopened(serverHasText: boolean, props: Props = {}) {
     // 떠날 때 담아 둔 글 — 저장 형식은 src/lib/history-draft.ts 의 writeDraft 와 같다(savedAt 은 ISO 글자).
     localStorage.setItem(
       draftKey(REOPEN_DRAFT_ID),
@@ -1078,7 +1078,7 @@ describe("UnifiedHistoryTab — 떠날 때 보내기·카톡 보고", () => {
     const gov = makeSource("gov", govServerList);
     tax.fetch.mockImplementationOnce(() => taxGate.promise);
     gov.fetch.mockImplementationOnce(() => govGate.promise);
-    await render([tax, gov], { draftId: REOPEN_DRAFT_ID, contextDomain: "gov" });
+    await render([tax, gov], { draftId: REOPEN_DRAFT_ID, contextDomain: "gov", ...props });
     /** 두 분야의 첫 읽기를 함께 푼다. */
     const resolveFirstReads = async () => {
       await act(async () => {
@@ -1087,7 +1087,7 @@ describe("UnifiedHistoryTab — 떠날 때 보내기·카톡 보고", () => {
       });
       await settle(0);
     };
-    return { resolveFirstReads };
+    return { resolveFirstReads, tax, gov };
   }
 
   it("씨앗 있는 분야 + 씨앗 없는 분야: 떠날 때 보낸 글이 서버 목록에 있으면 다시 열어도 작성칸에 채우지 않고 담아 둔 글을 지운다", async () => {
@@ -1116,6 +1116,49 @@ describe("UnifiedHistoryTab — 떠날 때 보내기·카톡 보고", () => {
 
     expect(shownTexts()).not.toContain(REOPEN_TEXT);
     expect(composerTextarea().value).toBe(REOPEN_TEXT);
+  });
+
+  it("(다) 담아 둔 글이 있으면 첫 읽기가 끝나기 전에는 작성칸이 잠기고 치거나 Enter 를 눌러도 담아 둔 글이 덮이거나 서버에 쓰이지 않는다 — 읽기가 끝나면 되살리고 푼다", async () => {
+    const { resolveFirstReads, tax, gov } = await renderReopened(false);
+    const textarea = composerTextarea();
+
+    // 첫 읽기 전: 잠겨 있고 왜 잠겼는지 안내가 보이며 등록 단추도 막혀 있다.
+    expect(textarea.readOnly).toBe(true);
+    expect(textarea.placeholder).toBe("쓰다 만 글을 확인하는 중입니다…");
+    expect(sendButton().disabled).toBe(true);
+
+    // 잠긴 칸에 치려 해도(change 이벤트) 담아 둔 글은 그대로다 — 400ms 이상 기다려 「잠깐 쉬었다 담기」가 돌 시간을 준다.
+    await typeInto(textarea, "대조 중에 친 글");
+    await settle(600);
+    expect(JSON.parse(localStorage.getItem(draftKey(REOPEN_DRAFT_ID)) ?? "null")?.text).toBe(REOPEN_TEXT);
+
+    // Enter 를 눌러도 어느 분야에도 쓰지 않는다.
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    await settle(0);
+    expect(gov.create).toHaveBeenCalledTimes(0);
+    expect(tax.create).toHaveBeenCalledTimes(0);
+
+    // 첫 읽기가 끝나고 서버에 없으니 되살린다 — 잠금도 풀린다.
+    await resolveFirstReads();
+    expect(composerTextarea().value).toBe(REOPEN_TEXT);
+    expect(composerTextarea().readOnly).toBe(false);
+    expect(composerTextarea().placeholder).toBe("정부지원금 히스토리를 입력하세요... (Enter로 등록)");
+    expect(gov.create).toHaveBeenCalledTimes(0);
+    expect(tax.create).toHaveBeenCalledTimes(0);
+  });
+
+  it("(라) 분야 단추로 거른 채 열려도 담아 둔 글은 읽은 분야 전부와 대조한다 — 다른 분야에 이미 들어간 글은 되살리지 않고 담아 둔 글을 지운다", async () => {
+    // 보이는 목록은 경정청구(tax)만이고, 떠날 때 보낸 글은 정부지원금(gov) 서버 목록에만 들어 있다.
+    const { resolveFirstReads } = await renderReopened(true, { initialFilter: "tax" });
+    await resolveFirstReads();
+
+    expect(filterButton("tax").getAttribute("aria-pressed")).toBe("true");
+    expect(shownTexts()).toEqual([TAX_ONLY.text]);
+    expect(composerTextarea().value).toBe("");
+    expect(composerTextarea().readOnly).toBe(false);
+    expect(localStorage.getItem(draftKey(REOPEN_DRAFT_ID))).toBeNull();
   });
 
   it("buildKakaoReport 를 주면 카톡 보고 단추가 합친 항목(분야 정보 포함)으로 부른다", async () => {
