@@ -86,6 +86,37 @@ export function parseCommentBody(text: string): CommentBodyPart[] {
   return parts;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// 녹음·대화 기록 줄 — Vera 해피콜 통화 정리 글이 「통화:」 줄 아래에 남긴다(노션 NO.811).
+//   `[녹음] <주소>` — 해피콜 녹음(NO.792 첨부) · `[대화 기록] <주소>` — 티로 통화 노트
+// parseCommentBody 는 이 줄을 text 조각으로 그대로 두고(조각 종류를 늘리면 조각을 직접 그리는 앱이 깨진다),
+// 화면이 text 조각마다 이 함수로 링크 줄인지 본다.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type CallLinkKind = "recording" | "transcript";
+
+export type CallLink = { kind: CallLinkKind; url: string };
+
+/** 링크 단추 이름. */
+export const CALL_LINK_LABEL: Record<CallLinkKind, string> = {
+  recording: "녹음 듣기",
+  transcript: "대화 기록 열기",
+};
+
+/**
+ * 줄 전체가 녹음·대화 기록 줄인지(캡처그룹 1 = 표시, 2 = 주소).
+ * 주소는 `http://`·`https://` 로 시작하고 그 뒤에 빈칸 없는 글자가 있어야 한다 — javascript:·data:·`//`·상대 경로는 맞지 않는다.
+ * (이 파일은 브라우저·노드 기능 없이 타입 검사하므로 `URL` 대신 이 모양만 본다.)
+ */
+const CALL_LINK_LINE_RE = /^\[(녹음|대화 기록)\]\s+(https?:\/\/[^\s/]\S*)$/;
+
+/** 줄 전체가 그 모양이고 http(s) 주소일 때만 링크로 본다. 가운데 적힌 표시·다른 방식 주소는 null(글자 그대로). */
+export function parseCallLinkLine(line: string): CallLink | null {
+  const m = (line ?? "").trim().match(CALL_LINK_LINE_RE);
+  if (!m) return null;
+  return { kind: m[1] === "녹음" ? "recording" : "transcript", url: m[2] };
+}
+
 /** 작성 본문 + 업로드된 이미지 url 들을 하나의 저장 본문으로 합친다(이미지만 작성 허용). */
 export function appendImageLines(text: string, urls: string[]): string {
   const imageLines = (urls ?? []).filter(Boolean).map((u) => `[이미지] ${u}`);
