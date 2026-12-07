@@ -169,6 +169,7 @@ export function HistoryPanel({
   loadError = null,
   onRetryLoad,
   draftId,
+  draftScope,
   sendOnLeave,
   buildKakaoReport,
   canBuildKakao,
@@ -221,6 +222,12 @@ export function HistoryPanel({
   onRetryLoad?: () => void;
   /** 치던 글을 브라우저에 담아 둘 때 쓸 이름표. 없으면 담아 두기를 하지 않는다. */
   draftId?: string;
+  /**
+   * 같은 이름표 안에서 치던 글을 나눠 담는 칸(선택, 예: 기록할 분야). 주면 열쇠가 `이름표:칸` 이 된다.
+   * 이름표는 그대로인데 칸만 바뀌면 치던 글을 새 칸으로 옮기고, 새 칸에 따로 담아 둔 글이 있거나 이름표가
+   * 바뀌면 치던 글은 옛 열쇠에 남기고 새 열쇠의 글을 대조해 되살린다.
+   */
+  draftScope?: string;
   /** 화면을 떠날 때 치던 글을 살려 보내는 통로(선택). 성공 여부는 알 수 없다. */
   sendOnLeave?: (text: string) => void;
   /**
@@ -605,52 +612,89 @@ export function HistoryPanel({
   //   다시 열 때 **서버 목록과 대조해** 되살릴지 버릴지 판정한다.
   const draftRef = useRef(draft);
   draftRef.current = draft;
-  const restoredRef = useRef(false);
+  /** 실제로 담아 두는 열쇠 — 칸(draftScope)을 주면 `이름표:칸`, 아니면 이름표 그대로. */
+  const draftKey = !draftId ? undefined : draftScope ? `${draftId}:${draftScope}` : draftId;
+  const draftKeyRef = useRef(draftKey);
+  draftKeyRef.current = draftKey;
+  /** 담아 둔 글을 이미 대조한 열쇠 — 열쇠가 바뀌면 새 열쇠의 글은 다시 대조한다. */
+  const restoredKeyRef = useRef<string | undefined>(undefined);
+  /** 마지막으로 열쇠가 있던 때의 이름표·열쇠 — 쓸 곳이 잠깐 없어졌다 돌아와도 무엇에서 바뀌었는지 안다. */
+  const lastKeyRef = useRef<{ id: string; key: string } | null>(null);
   /** 떠날 때 보내기를 이미 걸었나 — 브라우저가 떠남 신호를 두 번 줘도 한 번만 보낸다. */
   const sentOnLeaveRef = useRef(false);
   // ★담아 둔 글이 있으면 ① 의 대조가 끝날 때까지 작성칸을 잠근다(2026-12-07 리뷰). 씨앗 패널은 목록이 다 보여
   //  작성칸이 빈 채 열린 것처럼 보이는데, 그 사이 치면 ② 가 담아 둔 글을 덮어 쓰다 만 글을 잃는다.
   //  서버 그리기와 첫 그림을 맞추려고 처음엔 false 로 두고 그리기 직전(layout effect)에 잠근다.
   const [draftChecking, setDraftChecking] = useState(false);
+  // ★열쇠가 바뀔 때(2026-12-11 리뷰) — 전에는 되살리기가 마운트마다 한 번뿐이라, 칸을 바꾸면 새 열쇠에 담아 둔 글이
+  //  되살아나지 않고 400ms 뒤 빈 값으로 지워졌고, 대조 전 옛 열쇠의 글을 부모가 지우기도 했다.
+  //  같은 이름표에서 칸만 바뀌고 새 열쇠가 비어 있으면 치던 글을 새 열쇠로 옮긴다(쓰던 글의 기록할 곳을 바꾼 것).
+  //  그 밖에는 치던 글을 옛 열쇠에 남기고 작성칸을 비운 뒤 ① 이 새 열쇠의 글을 대조해 되살린다 — 어느 글도 버리지 않는다.
   useLayoutEffect(() => {
-    if (draftId && !restoredRef.current && readDraft(draftId)) setDraftChecking(true);
-  }, [draftId]);
+    const last = lastKeyRef.current;
+    const text = draftRef.current;
+    if (!draftId || draftKey === undefined) {
+      // 쓸 곳이 없어졌다(읽기 전용 등) — 치던 글은 마지막 열쇠에 담아 둔다.
+      if (last && text.trim()) writeDraft(last.key, text);
+      setDraftChecking(false);
+      return;
+    }
+    lastKeyRef.current = { id: draftId, key: draftKey };
+    if (last === null || last.key === draftKey) {
+      if (restoredKeyRef.current !== draftKey && readDraft(draftKey)) setDraftChecking(true);
+      return;
+    }
+    const incoming = readDraft(draftKey);
+    const incomingLive = incoming !== null && !isDraftExpired(incoming, Date.now());
+    if (incoming !== null && !incomingLive) clearDraft(draftKey);
+    if (last.id === draftId && text.trim() && !incomingLive) {
+      writeDraft(draftKey, text);
+      clearDraft(last.key);
+      restoredKeyRef.current = draftKey;
+      setDraftChecking(false);
+      return;
+    }
+    if (text.trim()) writeDraft(last.key, text);
+    if (text) setDraft("");
+    restoredKeyRef.current = undefined;
+    setDraftChecking(incomingLive);
+  }, [draftId, draftKey]);
 
-  // ① 다시 열었을 때: 담아 둔 글이 서버에 없으면 입력칸에 되살린다.
+  // ① 다시 열었을 때(또는 열쇠가 바뀌었을 때): 담아 둔 글이 서버에 없으면 입력칸에 되살린다.
   useEffect(() => {
     // ★씨앗(seedComments)을 받은 패널은 loading 이 처음부터 false 라서, 첫 서버 읽기 전에 씨앗만 보고 판단하면
     //  떠날 때 이미 보낸 글이 씨앗에 없어 「서버에 없다」로 보고 작성칸에 되살려 두 번 올라간다(2026-12-07 화면 검토 지적).
     //  첫 읽기가 성공할 때까지 기다린다 — 읽기가 계속 실패하면 담아 둔 글은 지우지 않고 그대로 둔다(되살리지도 않는다).
     //  저장 응답(applySavedList)은 분야 단추로 걸러진 목록일 수 있어 대조 기준이 못 된다 — 실제 서버 읽기(everRead)를 기다린다.
-    if (!draftId || restoredRef.current || loading || !everRead) return;
+    if (!draftKey || restoredKeyRef.current === draftKey || loading || !everRead) return;
     // ★못 불러온 상태의 빈 목록을 "서버에 없다"로 믿으면, 이미 등록된 글을 또 되살려
     //  사용자가 보내기를 누르는 순간 같은 글이 2건이 된다(적대적 검토 지적).
     if (shownLoadError) return;
-    restoredRef.current = true;
+    restoredKeyRef.current = draftKey;
     setDraftChecking(false);
-    const saved = readDraft(draftId);
+    const saved = readDraft(draftKey);
     if (!saved) return;
     if (isDraftExpired(saved, Date.now())) {
-      clearDraft(draftId);
+      clearDraft(draftKey);
       return;
     }
     // 화면 목록(comments)은 분야 단추로 걸러졌을 수 있다 — 서버에서 읽은 글 전부와 대조한다.
     if (!shouldRestoreDraft(saved.text, lastReadTextsRef.current)) {
-      clearDraft(draftId); // 떠날 때 보낸 것이 실제로 들어갔다 — 담아 둔 것을 버린다
+      clearDraft(draftKey); // 떠날 때 보낸 것이 실제로 들어갔다 — 담아 둔 것을 버린다
       return;
     }
     setDraft((cur) => (cur.trim() ? cur : saved.text));
-  }, [draftId, loading, everRead, shownLoadError]);
+  }, [draftKey, loading, everRead, shownLoadError]);
 
   // ② 치는 동안 계속 담아 둔다(잠깐 쉬었다 담아 두어 글자마다 저장하지 않게).
   useEffect(() => {
-    if (!draftId) return;
+    if (!draftKey) return;
     // 되살리기 판정 전에 빈 값으로 덮으면 담아 둔 글이 판정도 못 받고 지워진다.
-    if (!restoredRef.current && !draft.trim()) return;
+    if (restoredKeyRef.current !== draftKey && !draft.trim()) return;
     sentOnLeaveRef.current = false; // 글이 바뀌었으니 떠날 때 다시 보낼 수 있다
-    const t = window.setTimeout(() => writeDraft(draftId, draft), 400);
+    const t = window.setTimeout(() => writeDraft(draftKey, draft), 400);
     return () => window.clearTimeout(t);
-  }, [draftId, draft]);
+  }, [draftKey, draft]);
 
   // ③ 화면을 벗어날 때.
   //    ★탭 전환·화면 잠금(hidden)에서는 **담아 두기만** 한다(적대적 검토 지적).
@@ -659,16 +703,16 @@ export function HistoryPanel({
   //    ★진짜 떠날 때만 보내되 **딱 한 번**만 보낸다 — 브라우저가 떠남 신호를 두 번 주기 때문에
   //      막지 않으면 같은 글이 2건 등록된다.
   useEffect(() => {
-    if (!draftId) return;
+    if (!draftKey) return;
     const stash = () => {
       const text = draftRef.current;
-      if (text.trim()) writeDraft(draftId, text);
+      if (text.trim()) writeDraft(draftKey, text);
     };
     /** 돌려주는 값: true 면 "떠나도 괜찮냐" 경고를 띄워야 한다. */
     const leave = (): boolean => {
       const text = draftRef.current;
       if (!text.trim()) return false;
-      writeDraft(draftId, text);            // ㉠ 먼저 확실히 담아 둔다
+      writeDraft(draftKey, text);           // ㉠ 먼저 확실히 담아 둔다
       if (!sendOnLeave) return true;        // ㉢ 보낼 통로가 없다 → 경고
       if (sentOnLeaveRef.current) return false; // 이미 보냈다
       try {
@@ -697,9 +741,18 @@ export function HistoryPanel({
       document.removeEventListener("visibilitychange", onHide);
       window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("beforeunload", onBeforeUnload);
-      stash(); // 화면에서 사라질 때(상세창 닫기 등)도 담아 둔다 — 보내지는 않는다
     };
-  }, [draftId, sendOnLeave]);
+  }, [draftKey, sendOnLeave]);
+  // 화면에서 사라질 때(상세창 닫기 등)도 담아 둔다 — 보내지는 않는다. 열쇠가 바뀔 때는 위 layout effect 가 맡으므로
+  // 여기서는 사라질 때만 마지막 열쇠에 담는다(열쇠 바뀔 때마다 담으면 옮긴 글이 옛 열쇠에 다시 생긴다).
+  useEffect(() => {
+    const stashOnUnmount = () => {
+      const key = draftKeyRef.current;
+      const text = draftRef.current;
+      if (key && text.trim()) writeDraft(key, text);
+    };
+    return stashOnUnmount;
+  }, []);
 
   // ─── 맨 아래로 따라가기 (노션 3fe7b6a9) ───────────────────────────────────
   // ★전에는 목록(comments)이 바뀔 때마다 무조건 맨 아래로 내렸다. 5초 주기 갱신·부모 씨앗·수정·삭제도
@@ -840,7 +893,7 @@ export function HistoryPanel({
       setScrollTick((t) => t + 1); // 돌아온 목록이 이미 화면의 그 배열이어도 맨 아래로 내리는 효과를 다시 돌린다
       onCountChange?.(updated.length);
       setDraft("");
-      if (draftId) clearDraft(draftId);
+      if (draftKey) clearDraft(draftKey);
       textareaRef.current?.focus();
       if (onSent) {
         try {
