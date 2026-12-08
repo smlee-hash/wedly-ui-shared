@@ -232,11 +232,24 @@ export function DesktopTable({
                         />
                       ) : (
                         <span
+                          // 키보드로도 정렬 — Tab 으로 초점, Enter·스페이스로 클릭과 같은 handleSort (NO.900).
+                          // 테두리는 키보드 초점(:focus-visible)일 때만 보인다. Tailwind 4 의 outline-none 은 --tw-outline-style: none 을
+                          // 걸어 focus-visible:outline-2 를 죽이므로 focus-visible:outline-solid 를 함께 둔다.
+                          role="button"
+                          tabIndex={0}
                           className={cn(
                             "inline-flex items-center gap-1 cursor-pointer hover:text-wedly-t2 transition-colors flex-1 min-w-0",
+                            "rounded-sm outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-wedly-accent",
                             getColAccent(col)?.headerTint,
                           )}
                           onClick={() => handleSort(col.key)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              handleSort(col.key);
+                            }
+                          }}
                         >
                           {getColAccent(col) && (
                             <span
