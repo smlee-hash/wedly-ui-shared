@@ -196,6 +196,8 @@ export function DesktopTable({
                       setDragColKey(null);
                       setDragOverColKey(null);
                     }}
+                    // 정렬 중인 열만 aria-sort 를 단다(정렬 안 된 열은 속성 없음) — 화면 낭독기가 정렬 상태를 읽는다. src/ui/Table.tsx 와 같은 방식.
+                    aria-sort={isSorted ? (sortConfig?.direction === "asc" ? "ascending" : "descending") : undefined}
                     className={cn(
                       "py-2.5 px-4 text-left font-semibold text-wedly-muted whitespace-nowrap select-none relative group",
                       isSticky && "sticky z-10",
@@ -247,6 +249,9 @@ export function DesktopTable({
                             if (e.key === "Enter" || e.key === " ") {
                               e.preventDefault();
                               e.stopPropagation();
+                              // 키를 누르고 있으면 브라우저가 repeat 신호를 계속 보낸다 — 정렬이 ↑→↓→해제로 돌지 않게 첫 신호만 정렬한다.
+                              // (스페이스 repeat 가 화면을 밀지 않도록 위의 preventDefault 는 repeat 에도 그대로 한다.)
+                              if (e.repeat) return;
                               handleSort(col.key);
                             }
                           }}
@@ -259,7 +264,7 @@ export function DesktopTable({
                           )}
                           <span className="truncate min-w-0">{getColLabel(col)}</span>
                           {isSorted && (
-                            <span className="text-wedly-accent">{sortConfig?.direction === "asc" ? "↑" : "↓"}</span>
+                            <span className="text-wedly-accent" aria-hidden="true">{sortConfig?.direction === "asc" ? "↑" : "↓"}</span>
                           )}
                         </span>
                       )}

@@ -14,6 +14,9 @@ import type { ColumnDef } from "../types/columns";
 //   - Enter·스페이스는 마우스 클릭과 같은 handleSort(열 키) 를 한 번 부른다. 스페이스로 페이지가 스크롤되지 않는다(기본 동작 막힘).
 //   - 키보드 초점일 때만(:focus-visible) 파란(wedly-accent) 2px 테두리가 1px 띄워져 보인다.
 //   - 그 밖의 키(Tab·글자 등)는 건드리지 않는다.
+//   - 키를 누르고 있어 브라우저가 repeat:true 신호를 계속 보내도 첫 신호만 정렬한다(정렬이 ↑→↓→해제로 돌지 않음). 기본 동작은 repeat 에서도 막는다.
+//   - 정렬 중인 열의 th 에만 aria-sort(ascending·descending)가 붙고, 정렬 화살표 글자는 aria-hidden 이다(화면 낭독기가 화살표 글자를 읽지 않음).
+//   - 정렬해 다시 그려져도 키보드 초점이 그 열의 정렬 글자에 그대로 남는다.
 //
 // jsdom 은 CSS 를 계산하지 않으므로 「테두리가 실제로 그려지는가」 는 클래스 문자열로 지킨다. 특히 Tailwind 4 에서
 // `outline-none` 은 `--tw-outline-style: none` 을 심어 `focus-visible:outline-2`(outline-style: var(--tw-outline-style)) 를 죽이므로,
@@ -116,8 +119,8 @@ const sortLabel = (label: string): HTMLElement => {
 };
 
 /** 키보드 신호를 보내고, 브라우저가 기본 동작(스페이스 스크롤 등)을 막았는지 돌려준다. */
-const press = async (el: HTMLElement, key: string): Promise<KeyboardEvent> => {
-  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+const press = async (el: HTMLElement, key: string, init: KeyboardEventInit = {}): Promise<KeyboardEvent> => {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
   await act(async () => {
     el.dispatchEvent(event);
   });
@@ -174,6 +177,49 @@ describe("열 머리글 정렬 글자 — 키보드 접근", () => {
     expect(handleSort).not.toHaveBeenCalled();
   });
 
+  it("키를 누르고 있어 repeat:true 신호가 와도 handleSort 를 부르지 않고 기본 동작(스크롤)은 막는다", async () => {
+    const handleSort = vi.fn();
+    await renderTable(<DesktopTable {...baseProps({ handleSort })} />);
+    for (const key of ["Enter", " "]) {
+      const event = await press(sortLabel("계약일"), key, { repeat: true });
+      expect(event.defaultPrevented).toBe(true);
+    }
+    expect(handleSort).not.toHaveBeenCalled();
+    // 첫 신호(repeat:false)는 그대로 한 번 정렬한다.
+    await press(sortLabel("계약일"), "Enter", { repeat: false });
+    expect(handleSort).toHaveBeenCalledTimes(1);
+    expect(handleSort).toHaveBeenCalledWith("contractDate");
+  });
+
+  it("누르고 있어도 정렬이 돌지 않는다(첫 신호 ↑ 뒤 repeat 신호는 ↑ 그대로)", async () => {
+    const onSort = vi.fn();
+    await renderTable(<SortHarness onSort={onSort} />);
+    await press(sortLabel("계약일"), "Enter");
+    for (let i = 0; i < 5; i += 1) await press(sortLabel("계약일"), "Enter", { repeat: true });
+    expect(sortLabel("계약일").textContent).toBe("계약일↑");
+    expect(onSort).toHaveBeenCalledTimes(1);
+  });
+
+  it("키 신호가 th·표를 감싼 위쪽 React keydown 처리기에 올라가지 않는다(stopPropagation)", async () => {
+    // React 는 이벤트를 맨 위 뿌리(container)에서 받아 나눠 주므로, th 에 직접 단 브라우저 처리기는 stopPropagation 으로 막을 수 없다.
+    // stopPropagation 이 막는 것은 위쪽 React 처리기(표를 감싼 단축키·열 끌기 처리 등)다 — 표를 감싼 React onKeyDown 으로 잰다.
+    const atWrapper = vi.fn();
+    await renderTable(
+      <div onKeyDown={atWrapper}>
+        <DesktopTable {...baseProps()} />
+      </div>,
+    );
+    await press(sortLabel("계약일"), "Enter");
+    await press(sortLabel("계약일"), " ");
+    await press(sortLabel("계약일"), "Enter", { repeat: true });
+    await press(sortLabel("계약일"), " ", { repeat: true });
+    expect(atWrapper).not.toHaveBeenCalled();
+    // 다른 키(Tab)는 그대로 올라간다 — 이 처리기가 실제로 keydown 을 받는다는 증거.
+    await press(sortLabel("계약일"), "Tab");
+    expect(atWrapper).toHaveBeenCalledTimes(1);
+    expect((atWrapper.mock.calls[0][0] as { key: string }).key).toBe("Tab");
+  });
+
   it("키 신호가 바깥으로 번지지 않는다(열 끌기·표 단축키 등을 일으키지 않음)", async () => {
     const outside = vi.fn();
     document.body.addEventListener("keydown", outside);
@@ -192,6 +238,63 @@ describe("열 머리글 정렬 글자 — 키보드 접근", () => {
     expect((outside.mock.calls[0][0] as KeyboardEvent).key).toBe("Tab");
     expect(setDragColKey).not.toHaveBeenCalled();
     expect(reorderColumn).not.toHaveBeenCalled();
+  });
+
+  it("정렬 중인 열의 th 에만 aria-sort 가 붙고(asc→ascending, desc→descending) 화살표 글자는 aria-hidden 이다", async () => {
+    const th = (label: string) => {
+      const el = sortLabel(label).closest("th");
+      if (!el) throw new Error(`th 를 찾지 못함: ${label}`);
+      return el;
+    };
+    const arrow = (label: string) => sortLabel(label).querySelector("span.text-wedly-accent");
+
+    // 정렬 없음 — 어느 th 에도 aria-sort 속성이 없고 화살표도 없다.
+    await renderTable(<DesktopTable {...baseProps({ sortConfig: null })} />);
+    expect(th("계약일").hasAttribute("aria-sort")).toBe(false);
+    expect(th("메모").hasAttribute("aria-sort")).toBe(false);
+    expect(arrow("계약일")).toBeNull();
+
+    await renderTable(<DesktopTable {...baseProps({ sortConfig: { key: "contractDate", direction: "asc" } })} />);
+    expect(th("계약일").getAttribute("aria-sort")).toBe("ascending");
+    expect(th("메모").hasAttribute("aria-sort")).toBe(false);
+    expect(arrow("계약일")?.textContent).toBe("↑");
+    expect(arrow("계약일")?.getAttribute("aria-hidden")).toBe("true");
+    expect(arrow("메모")).toBeNull();
+
+    await renderTable(<DesktopTable {...baseProps({ sortConfig: { key: "contractDate", direction: "desc" } })} />);
+    expect(th("계약일").getAttribute("aria-sort")).toBe("descending");
+    expect(th("메모").hasAttribute("aria-sort")).toBe(false);
+    expect(arrow("계약일")?.textContent).toBe("↓");
+    expect(arrow("계약일")?.getAttribute("aria-hidden")).toBe("true");
+
+    // 정렬 열이 다른 열로 옮겨 가면 속성도 따라간다.
+    await renderTable(<DesktopTable {...baseProps({ sortConfig: { key: "memo", direction: "asc" } })} />);
+    expect(th("계약일").hasAttribute("aria-sort")).toBe(false);
+    expect(th("메모").getAttribute("aria-sort")).toBe("ascending");
+  });
+
+  it("정렬해 다시 그려져도 키보드 초점이 그 열의 정렬 글자에 그대로 남는다", async () => {
+    const handleSort = vi.fn();
+    await renderTable(<DesktopTable {...baseProps({ handleSort, sortConfig: null })} />);
+    const label = sortLabel("계약일"); // 정렬 전에 요소 참조를 잡아 둔다.
+    await act(async () => {
+      label.focus();
+    });
+    expect(document.activeElement).toBe(label);
+
+    await press(label, "Enter");
+    expect(handleSort).toHaveBeenCalledWith("contractDate");
+
+    // 부모가 정렬 상태를 바꿔 다시 그린다(asc → desc → 해제). 매번 같은 요소가 초점을 쥐고 있어야 한다.
+    for (const sortConfig of [
+      { key: "contractDate", direction: "asc" as const },
+      { key: "contractDate", direction: "desc" as const },
+      null,
+    ]) {
+      await renderTable(<DesktopTable {...baseProps({ handleSort, sortConfig })} />);
+      expect(sortLabel("계약일")).toBe(label);
+      expect(document.activeElement).toBe(label);
+    }
   });
 
   it("Enter·스페이스로 ↑ → ↓ → 해제가 순서대로 바뀐다(↑↓ 표시 변화)", async () => {
