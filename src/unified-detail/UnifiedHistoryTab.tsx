@@ -106,6 +106,12 @@ const EDIT_TOAST = "고친 내용을 저장했습니다.";
 const DELETE_FALLBACK_MESSAGE = "이 기록을 지웁니다. 지운 기록은 되돌릴 수 없습니다.";
 const KAKAO_UNAVAILABLE_MESSAGE = "이 기록은 카톡 보고문을 만들 수 없습니다.";
 
+/** 일부 분야 읽기가 실패했을 때 목록 위에 띄우는 안내 — 못 읽은 분야가 「기록 없음」으로 보이지 않게 한다. */
+const partialLoadFailedMessage = (labels: string[]) =>
+  `${labels.join("·")} 히스토리를 불러오지 못했습니다. 지금 보이는 목록에 그 분야 기록이 빠져 있을 수 있습니다.`;
+/** 못 읽은 분야 단추를 눌렀을 때 빈 목록 자리에 보이는 문구. */
+const domainLoadFailedEmptyText = (label: string) => `${label} 히스토리를 불러오지 못했습니다.`;
+
 const labelFor = (sources: UnifiedHistoryTabSource[], key: string) =>
   sources.find((source) => source.key === key)?.label ?? key;
 
@@ -410,10 +416,24 @@ export function UnifiedHistoryTab({
       : creating.length > 0
         ? `${creating.map((key) => labelOf(key)).join("·")} 단추를 누르면 히스토리를 남길 수 있습니다. 첫 메모를 남기면 그 항목이 자동으로 만들어집니다.`
         : UNIFIED_NO_WRITABLE_MESSAGE;
+  // 못 읽은 분야(마지막 읽기가 실패했고 읽어 둔 목록도 없는 분야). 이 분야는 비어 있는 것이 아니라 모르는 것이다.
+  // 모든 분야가 못 읽혔으면 공용 패널이 스스로 불러오기 실패를 띄우므로 여기서는 읽은 분야가 있을 때만 알린다.
+  const failedKeys = uState !== null && uState.loaded.length > 0 ? uState.failed : [];
+  const unreadKeys = failedKeys.filter((key) => uState !== null && !uState.loaded.includes(key));
+  const failedLabels = sources.filter((source) => failedKeys.includes(source.key)).map((source) => source.label);
   const emptyText =
-    activeFilter === ALL_DOMAIN_FILTER ? "히스토리가 아직 없습니다." : `${labelOf(activeFilter)} 히스토리가 아직 없습니다.`;
+    activeFilter === ALL_DOMAIN_FILTER
+      ? "히스토리가 아직 없습니다."
+      : unreadKeys.includes(activeFilter)
+        ? domainLoadFailedEmptyText(labelOf(activeFilter))
+        : `${labelOf(activeFilter)} 히스토리가 아직 없습니다.`;
   const sendOnLeave =
     compose === null ? undefined : sources.find((source) => source.key === compose)?.sendDraftOnLeave;
+  // 치던 글을 담아 두는 열쇠는 부모가 준 번호에 기록할 곳 분야(칸)를 묶는다. 업체 번호만 쓰면 정부지원금용으로 치던 글이
+  // 다음에 경정청구가 기록할 곳으로 열렸을 때 되살아나, 떠날 때 엉뚱한 분야로 보내진다. 쓸 곳이 없으면(읽기 전용) 담아 둘 글도 없다.
+  // 기록할 곳을 바꿀 때 치던 글을 옮길지·새 분야 글을 되살릴지는 공용 패널이 칸 바뀜으로 판단한다.
+  const panelDraftId = compose === null ? undefined : draftId;
+  const panelDraftScope = compose ?? undefined;
   // 입력칸 아래 조각 — 기록할 곳 분야 것이 있으면 그것, 없으면 앱 전체 것. 그래야 분야 고유 조각이 다른 분야에 안 붙는다.
   const shownComposerExtra =
     (compose === null ? undefined : sources.find((source) => source.key === compose)?.composerExtra) ?? composerExtra;
@@ -530,6 +550,16 @@ export function UnifiedHistoryTab({
         })}
       </div>
 
+      {failedLabels.length > 0 && (
+        <p
+          role="status"
+          data-history-load-failed={failedKeys.join(" ")}
+          className="mx-3 mt-2 shrink-0 break-keep rounded-lg border border-wedly-bd-red bg-wedly-bg-red px-3 py-2 text-[12px] leading-relaxed text-wedly-red-ink"
+        >
+          {partialLoadFailedMessage(failedLabels)}
+        </p>
+      )}
+
       <div className="flex min-h-0 flex-1 flex-col">
         <HistoryPanel
           adapter={adapter}
@@ -542,7 +572,8 @@ export function UnifiedHistoryTab({
           sourceBadge={sourceBadge}
           confirmDialog={shownConfirmDialog}
           alertDialog={shownAlertDialog}
-          draftId={draftId}
+          draftId={panelDraftId}
+          draftScope={panelDraftScope}
           composerExtra={shownComposerExtra}
           hideCategories
           // 단추를 눌러도 패널을 다시 만들지 않는다 — 치던 글·스크롤이 남게 목록만 씨앗으로 바꾼다.

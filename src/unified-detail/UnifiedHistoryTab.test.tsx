@@ -1125,6 +1125,112 @@ describe("UnifiedHistoryTab — 읽기가 끝나기 전·첫 읽기가 모두 �
   });
 });
 
+describe("UnifiedHistoryTab — 일부 분야만 읽기가 실패했을 때", () => {
+  const failedNotice = () => q("[data-history-load-failed]");
+  const emptyLine = () => qAll("p").map((p) => p.textContent);
+
+  it("한 분야만 못 읽으면 목록 위에 그 분야 이름으로 안내가 뜨고, 읽은 분야 기록은 그대로 보인다", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const tax = makeSource("tax", [TAX_ONLY]);
+    const gov = makeSource("gov", [GOV_ONLY]);
+    gov.fetch.mockRejectedValue(new Error("정부지원금 읽기 실패"));
+    await render([tax, gov]);
+
+    const notice = must(failedNotice(), "일부 읽기 실패 안내");
+    expect(notice.getAttribute("role")).toBe("status");
+    expect(notice.getAttribute("data-history-load-failed")).toBe("gov");
+    expect(notice.textContent).toBe(
+      "정부지원금 히스토리를 불러오지 못했습니다. 지금 보이는 목록에 그 분야 기록이 빠져 있을 수 있습니다.",
+    );
+    expect(shownTexts()).toEqual([TAX_ONLY.text]);
+    errorSpy.mockRestore();
+  });
+
+  it("두 분야가 못 읽히면 sources 순서로 이름을 모두 적는다", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const tax = makeSource("tax", [TAX_ONLY]);
+    const gov = makeSource("gov", [GOV_ONLY]);
+    const cert = makeSource("cert", []);
+    gov.fetch.mockRejectedValue(new Error("정부지원금 읽기 실패"));
+    cert.fetch.mockRejectedValue(new Error("인증 읽기 실패"));
+    await render([tax, gov, cert]);
+
+    expect(must(failedNotice(), "일부 읽기 실패 안내").textContent).toContain("정부지원금·인증 히스토리를 불러오지 못했습니다.");
+    errorSpy.mockRestore();
+  });
+
+  it("못 읽은 분야 단추를 누르면 「아직 없습니다」가 아니라 못 불러왔다고 알린다 — 읽은 분야는 그대로 「아직 없습니다」", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const tax = makeSource("tax", []);
+    const gov = makeSource("gov", [GOV_ONLY]);
+    gov.fetch.mockRejectedValue(new Error("정부지원금 읽기 실패"));
+    await render([tax, gov]);
+
+    await click(filterButton("gov"), "정부지원금 단추");
+    expect(items()).toHaveLength(0);
+    expect(emptyLine()).toContain("정부지원금 히스토리를 불러오지 못했습니다.");
+    expect(emptyLine()).not.toContain("정부지원금 히스토리가 아직 없습니다.");
+
+    await click(filterButton("tax"), "경정청구 단추");
+    expect(emptyLine()).toContain("경정청구 히스토리가 아직 없습니다.");
+    errorSpy.mockRestore();
+  });
+
+  it("모든 분야를 못 읽으면 공용 패널의 불러오기 실패만 뜨고 이 안내는 겹쳐 뜨지 않는다", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const tax = makeSource("tax", [TAX_ONLY], { seed: [TAX_ONLY] });
+    const gov = makeSource("gov", [GOV_ONLY]);
+    tax.fetch.mockRejectedValue(new Error("경정청구 읽기 실패"));
+    gov.fetch.mockRejectedValue(new Error("정부지원금 읽기 실패"));
+    await render([tax, gov]);
+
+    expect(failedNotice()).toBeNull();
+    expect(container.textContent).toContain("기록을 불러오지 못했어요");
+    errorSpy.mockRestore();
+  });
+
+  it("다 읽혔으면 안내가 없다", async () => {
+    const set = makeSet();
+    await render(set.sources);
+
+    expect(failedNotice()).toBeNull();
+  });
+
+  it("못 읽었던 분야가 다음 읽기에서 읽히면 안내가 사라지고 그 분야 기록이 보인다", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const tax = makeSource("tax", [TAX_ONLY]);
+    const gov = makeSource("gov", [GOV_ONLY]);
+    gov.fetch.mockRejectedValueOnce(new Error("정부지원금 읽기 실패"));
+    await render([tax, gov], { pollingIntervalMs: 1000 });
+    expect(must(failedNotice(), "일부 읽기 실패 안내").getAttribute("data-history-load-failed")).toBe("gov");
+    expect(shownTexts()).toEqual([TAX_ONLY.text]);
+
+    await settle(1000);
+
+    expect(failedNotice()).toBeNull();
+    expect(shownTexts()).toEqual([TAX_ONLY.text, GOV_ONLY.text]);
+    errorSpy.mockRestore();
+  });
+
+  it("이미 읽어 둔 분야의 다시 읽기가 실패해도 이전 목록은 그대로 두고 안내를 띄운다", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const tax = makeSource("tax", [TAX_ONLY], { poll: true });
+    const gov = makeSource("gov", [GOV_ONLY]);
+    await render([tax, gov], { pollingIntervalMs: 1000 });
+    expect(failedNotice()).toBeNull();
+
+    tax.fetch.mockRejectedValueOnce(new Error("경정청구 다시 읽기 실패"));
+    await settle(1000);
+
+    expect(must(failedNotice(), "일부 읽기 실패 안내").getAttribute("data-history-load-failed")).toBe("tax");
+    expect(shownTexts()).toEqual([TAX_ONLY.text, GOV_ONLY.text]);
+    // 이미 읽어 둔 분야라 단추를 눌러도 이전 목록이 보인다.
+    await click(filterButton("tax"), "경정청구 단추");
+    expect(shownTexts()).toEqual([TAX_ONLY.text]);
+    errorSpy.mockRestore();
+  });
+});
+
 describe("UnifiedHistoryTab — 떠날 때 보내기·카톡 보고", () => {
   it("draftId 를 주고 글을 친 뒤 pagehide 를 보내면 기록할 곳 분야의 sendDraftOnLeave 가 그 글로 1번·다른 분야는 0번 불린다", async () => {
     const sendTax = vi.fn<SendDraft>();
@@ -1191,18 +1297,20 @@ describe("UnifiedHistoryTab — 떠날 때 보내기·카톡 보고", () => {
   // 경정청구는 씨앗이 있고(서버 읽기 결과에도 치다 만 글이 없다), 정부지원금은 씨앗이 없다(사업자번호 있는 회사의
   // 통합 히스토리에서 보관함 분야에 씨앗이 없는 모습). 두 분야 읽기를 약속으로 늦게 풀어, 첫 그림은 씨앗만 있는 상태로 둔다.
   const REOPEN_DRAFT_ID = "uh-test-draft";
+  /** 담아 두는 열쇠는 부모가 준 번호 + 기록할 곳 분야(이 시험은 정부지원금이 기록할 곳). */
+  const REOPEN_STORE_KEY = draftKey(`${REOPEN_DRAFT_ID}:gov`);
   const REOPEN_TEXT = "치다 만 글";
-  async function renderReopened(serverHasText: boolean, props: Props = {}) {
+  async function renderReopened(serverHasText: boolean, props: Props = {}, opts: { taxWritable?: boolean } = {}) {
     // 떠날 때 담아 둔 글 — 저장 형식은 src/lib/history-draft.ts 의 writeDraft 와 같다(savedAt 은 ISO 글자).
     localStorage.setItem(
-      draftKey(REOPEN_DRAFT_ID),
+      REOPEN_STORE_KEY,
       JSON.stringify({ text: REOPEN_TEXT, savedAt: new Date().toISOString() }),
     );
     const sentOnLeave = mk("c-left-sent", REOPEN_TEXT, 4);
     const govServerList = serverHasText ? [GOV_ONLY, sentOnLeave] : [GOV_ONLY];
     const taxGate = deferred<HistoryFetchResult>();
     const govGate = deferred<HistoryFetchResult>();
-    const tax = makeSource("tax", [TAX_ONLY], { seed: [TAX_ONLY] });
+    const tax = makeSource("tax", [TAX_ONLY], { seed: [TAX_ONLY], writable: opts.taxWritable ?? true });
     const gov = makeSource("gov", govServerList);
     tax.fetch.mockImplementationOnce(() => taxGate.promise);
     gov.fetch.mockImplementationOnce(() => govGate.promise);
@@ -1224,14 +1332,14 @@ describe("UnifiedHistoryTab — 떠날 때 보내기·카톡 보고", () => {
     // 첫 읽기 전: 씨앗만 보이고, 판단을 미뤘으니 작성칸은 비어 있고 담아 둔 글도 그대로 있다.
     expect(shownTexts()).toEqual([TAX_ONLY.text]);
     expect(composerTextarea().value).toBe("");
-    expect(JSON.parse(localStorage.getItem(draftKey(REOPEN_DRAFT_ID)) ?? "null")?.text).toBe(REOPEN_TEXT);
+    expect(JSON.parse(localStorage.getItem(REOPEN_STORE_KEY) ?? "null")?.text).toBe(REOPEN_TEXT);
 
     await resolveFirstReads();
 
     // 첫 읽기 뒤: 서버 목록에 같은 글이 있으니 되살리지 않고 담아 둔 글을 버린다 — Enter 한 번에 같은 글이 또 올라가는 길이 없다.
     expect(shownTexts()).toContain(REOPEN_TEXT);
     expect(composerTextarea().value).toBe("");
-    expect(localStorage.getItem(draftKey(REOPEN_DRAFT_ID))).toBeNull();
+    expect(localStorage.getItem(REOPEN_STORE_KEY)).toBeNull();
   });
 
   it("서버 목록에 없는 글이면 첫 읽기 뒤 작성칸에 되살린다", async () => {
@@ -1258,7 +1366,7 @@ describe("UnifiedHistoryTab — 떠날 때 보내기·카톡 보고", () => {
     // 잠긴 칸에 치려 해도(change 이벤트) 담아 둔 글은 그대로다 — 400ms 이상 기다려 「잠깐 쉬었다 담기」가 돌 시간을 준다.
     await typeInto(textarea, "대조 중에 친 글");
     await settle(600);
-    expect(JSON.parse(localStorage.getItem(draftKey(REOPEN_DRAFT_ID)) ?? "null")?.text).toBe(REOPEN_TEXT);
+    expect(JSON.parse(localStorage.getItem(REOPEN_STORE_KEY) ?? "null")?.text).toBe(REOPEN_TEXT);
 
     // Enter 를 눌러도 어느 분야에도 쓰지 않는다.
     await act(async () => {
@@ -1279,14 +1387,215 @@ describe("UnifiedHistoryTab — 떠날 때 보내기·카톡 보고", () => {
 
   it("(라) 분야 단추로 거른 채 열려도 담아 둔 글은 읽은 분야 전부와 대조한다 — 다른 분야에 이미 들어간 글은 되살리지 않고 담아 둔 글을 지운다", async () => {
     // 보이는 목록은 경정청구(tax)만이고, 떠날 때 보낸 글은 정부지원금(gov) 서버 목록에만 들어 있다.
-    const { resolveFirstReads } = await renderReopened(true, { initialFilter: "tax" });
+    // 경정청구가 읽기 전용이라 기록할 곳은 정부지원금으로 떨어지고, 담아 둔 글 열쇠도 정부지원금 것이다.
+    const { resolveFirstReads } = await renderReopened(true, { initialFilter: "tax" }, { taxWritable: false });
     await resolveFirstReads();
 
     expect(filterButton("tax").getAttribute("aria-pressed")).toBe("true");
     expect(shownTexts()).toEqual([TAX_ONLY.text]);
     expect(composerTextarea().value).toBe("");
     expect(composerTextarea().readOnly).toBe(false);
-    expect(localStorage.getItem(draftKey(REOPEN_DRAFT_ID))).toBeNull();
+    expect(localStorage.getItem(REOPEN_STORE_KEY)).toBeNull();
+  });
+
+  // ── 담아 두는 열쇠는 업체 번호 + 기록할 곳 분야 — 다른 분야용으로 친 글이 엉뚱한 분야에서 되살아나지 않는다 ──
+  const storedText = (key: string) => JSON.parse(localStorage.getItem(draftKey(key)) ?? "null")?.text ?? null;
+
+  it("치던 글은 업체 번호만이 아니라 기록할 곳 분야까지 붙은 열쇠에 담긴다", async () => {
+    const tax = makeSource("tax", [TAX_ONLY]);
+    const gov = makeSource("gov", [GOV_ONLY]);
+    await render([tax, gov], { draftId: REOPEN_DRAFT_ID, contextDomain: "gov" });
+
+    await typeInto(composerTextarea(), "정부지원금으로 갈 글");
+    await settle(600);
+
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBe("정부지원금으로 갈 글");
+    expect(storedText(`${REOPEN_DRAFT_ID}:tax`)).toBeNull();
+    // 업체 번호만 쓴 옛 열쇠에는 더 담지 않는다.
+    expect(storedText(REOPEN_DRAFT_ID)).toBeNull();
+  });
+
+  it("다른 분야용으로 담아 둔 글은 기록할 곳이 정부지원금으로 열려도 작성칸에 되살리지 않고 그 분야 열쇠에 그대로 둔다", async () => {
+    localStorage.setItem(
+      draftKey(`${REOPEN_DRAFT_ID}:tax`),
+      JSON.stringify({ text: "경정청구용으로 치던 글", savedAt: new Date().toISOString() }),
+    );
+    const tax = makeSource("tax", [TAX_ONLY]);
+    const gov = makeSource("gov", [GOV_ONLY]);
+    await render([tax, gov], { draftId: REOPEN_DRAFT_ID, contextDomain: "gov" });
+    await settle(600);
+
+    expect(composerTextarea().value).toBe("");
+    expect(composerTextarea().readOnly).toBe(false);
+    expect(storedText(`${REOPEN_DRAFT_ID}:tax`)).toBe("경정청구용으로 치던 글");
+  });
+
+  it("치던 중 기록할 곳을 바꾸면 글은 작성칸에 남고 새 분야 열쇠로 옮겨 담긴다 — 옛 분야 열쇠는 비워져 글을 지워도 되살아나지 않는다", async () => {
+    const tax = makeSource("tax", [TAX_ONLY]);
+    const gov = makeSource("gov", [GOV_ONLY]);
+    const cert = makeSource("cert", []);
+    await render([tax, gov, cert], { draftId: REOPEN_DRAFT_ID, contextDomain: "gov" });
+
+    await typeInto(composerTextarea(), "옮겨 갈 글");
+    await pickCompose("cert");
+    await settle(600);
+
+    expect(composerTextarea().value).toBe("옮겨 갈 글");
+    expect(storedText(`${REOPEN_DRAFT_ID}:cert`)).toBe("옮겨 갈 글");
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBeNull();
+
+    // 작성칸을 비우면 새 열쇠도 비워지고, 옛 분야 열쇠는 이미 비어 있다.
+    await typeInto(composerTextarea(), "");
+    await settle(600);
+    expect(storedText(`${REOPEN_DRAFT_ID}:cert`)).toBeNull();
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBeNull();
+  });
+
+  it("옮겨 담긴 글을 등록하면 새 분야로 저장되고 그 열쇠가 비워진다", async () => {
+    const tax = makeSource("tax", [TAX_ONLY]);
+    const gov = makeSource("gov", [GOV_ONLY]);
+    const cert = makeSource("cert", []);
+    await render([tax, gov, cert], { draftId: REOPEN_DRAFT_ID, contextDomain: "gov" });
+
+    await typeInto(composerTextarea(), "인증으로 보낼 글");
+    await pickCompose("cert");
+    await settle(600);
+    await click(sendButton(), "등록 단추");
+
+    expect(cert.create).toHaveBeenCalledTimes(1);
+    expect(gov.create).toHaveBeenCalledTimes(0);
+    expect(storedText(`${REOPEN_DRAFT_ID}:cert`)).toBeNull();
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBeNull();
+  });
+
+  it("업체(draftId)가 바뀌면 앞 업체에서 치던 글은 그 업체 열쇠에 그대로 남는다", async () => {
+    const tax = makeSource("tax", [TAX_ONLY]);
+    const gov = makeSource("gov", [GOV_ONLY]);
+    await render([tax, gov], { draftId: "company-a", contextDomain: "gov" });
+    await typeInto(composerTextarea(), "A 업체 글");
+    await settle(600);
+    expect(storedText("company-a:gov")).toBe("A 업체 글");
+
+    await rerender({ draftId: "company-b" });
+    await settle(600);
+
+    expect(storedText("company-a:gov")).toBe("A 업체 글");
+    // 앞 업체 글이 새 업체 열쇠로 옮겨지거나 작성칸에 남아 새 업체 기록으로 들어가지 않는다.
+    expect(storedText("company-b:gov")).toBeNull();
+    expect(composerTextarea().value).toBe("");
+  });
+
+  // ── 열쇠가 바뀔 때 담아 둔 글을 잃지 않는다(2026-12-11 리뷰) ──
+  const stashDraft = (key: string, text: string) =>
+    localStorage.setItem(draftKey(key), JSON.stringify({ text, savedAt: new Date().toISOString() }));
+
+  it("다른 분야 열쇠에 담아 둔 글은 그 분야를 기록할 곳으로 고르면 작성칸에 되살아나고 지워지지 않는다", async () => {
+    stashDraft(`${REOPEN_DRAFT_ID}:tax`, "경정청구용으로 치던 글");
+    const tax = makeSource("tax", [TAX_ONLY]);
+    const gov = makeSource("gov", [GOV_ONLY]);
+    await render([tax, gov], { draftId: REOPEN_DRAFT_ID, contextDomain: "gov" });
+    await settle(600);
+    expect(composerTextarea().value).toBe("");
+
+    await pickCompose("tax");
+    await settle(600);
+
+    expect(composerTextarea().value).toBe("경정청구용으로 치던 글");
+    expect(storedText(`${REOPEN_DRAFT_ID}:tax`)).toBe("경정청구용으로 치던 글");
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBeNull();
+  });
+
+  it("새 분야에도 담아 둔 글이 있으면 치던 글은 옛 분야 열쇠에 남고 새 분야 글이 되살아난다 — 다시 돌아오면 치던 글이 돌아온다", async () => {
+    stashDraft(`${REOPEN_DRAFT_ID}:tax`, "경정청구 글");
+    const tax = makeSource("tax", [TAX_ONLY]);
+    const gov = makeSource("gov", [GOV_ONLY]);
+    await render([tax, gov], { draftId: REOPEN_DRAFT_ID, contextDomain: "gov" });
+    await typeInto(composerTextarea(), "정부지원금 글");
+    await settle(600);
+
+    await pickCompose("tax");
+    await settle(600);
+    expect(composerTextarea().value).toBe("경정청구 글");
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBe("정부지원금 글");
+    expect(storedText(`${REOPEN_DRAFT_ID}:tax`)).toBe("경정청구 글");
+
+    await pickCompose("gov");
+    await settle(600);
+    expect(composerTextarea().value).toBe("정부지원금 글");
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBe("정부지원금 글");
+    expect(storedText(`${REOPEN_DRAFT_ID}:tax`)).toBe("경정청구 글");
+  });
+
+  it("첫 읽기 전에 기록할 곳을 바꿔도 아직 대조하지 않은 옛 분야 글을 지우지 않고, 다시 돌아오면 대조해 되살린다", async () => {
+    const { resolveFirstReads } = await renderReopened(false);
+    expect(composerTextarea().readOnly).toBe(true);
+
+    await pickCompose("tax");
+    await settle(600);
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBe(REOPEN_TEXT);
+
+    await resolveFirstReads();
+    await settle(600);
+    expect(composerTextarea().value).toBe("");
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBe(REOPEN_TEXT);
+
+    await pickCompose("gov");
+    await settle(600);
+    expect(composerTextarea().value).toBe(REOPEN_TEXT);
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBe(REOPEN_TEXT);
+  });
+
+  it("모든 분야 읽기가 실패한 채 기록할 곳이 바뀌어도 옛 분야 글을 지우지 않는다", async () => {
+    stashDraft(`${REOPEN_DRAFT_ID}:gov`, "실패 중에 남은 글");
+    const tax = makeSource("tax", [TAX_ONLY]);
+    const gov = makeSource("gov", [GOV_ONLY]);
+    tax.fetch.mockImplementation(async () => {
+      throw new Error("읽기 실패");
+    });
+    gov.fetch.mockImplementation(async () => {
+      throw new Error("읽기 실패");
+    });
+    await render([tax, gov], { draftId: REOPEN_DRAFT_ID, contextDomain: "gov" });
+    await settle(600);
+
+    // 작성칸은 실패 화면으로 숨지만 분야 단추로 기록할 곳(경정청구)이 바뀐다.
+    await click(filterButton("tax"), "경정청구 단추");
+    await settle(600);
+
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBe("실패 중에 남은 글");
+    expect(storedText(`${REOPEN_DRAFT_ID}:tax`)).toBeNull();
+  });
+
+  it("400ms 가 지나기 전에 창이 닫혀도 치던 글은 지금 열쇠에만 담긴다 — 옮긴 뒤 닫아도 옛 분야 열쇠에 다시 생기지 않는다", async () => {
+    const tax = makeSource("tax", [TAX_ONLY]);
+    const gov = makeSource("gov", [GOV_ONLY]);
+    const cert = makeSource("cert", []);
+    await render([tax, gov, cert], { draftId: REOPEN_DRAFT_ID, contextDomain: "gov" });
+    await typeInto(composerTextarea(), "닫기 전 글");
+    await pickCompose("cert");
+    await typeInto(composerTextarea(), "닫기 전 글 더");
+
+    await act(async () => root.unmount());
+    root = createRoot(container); // 뒷정리가 다시 닫을 수 있게 새로 만든다
+
+    expect(storedText(`${REOPEN_DRAFT_ID}:cert`)).toBe("닫기 전 글 더");
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBeNull();
+  });
+
+  it("업체가 바뀌면 새 업체 열쇠에 담아 둔 글을 대조해 되살린다", async () => {
+    stashDraft("company-b:gov", "B 업체 글");
+    const tax = makeSource("tax", [TAX_ONLY]);
+    const gov = makeSource("gov", [GOV_ONLY]);
+    await render([tax, gov], { draftId: "company-a", contextDomain: "gov" });
+    await typeInto(composerTextarea(), "A 업체 글");
+    await settle(600);
+
+    await rerender({ draftId: "company-b" });
+    await settle(600);
+
+    expect(composerTextarea().value).toBe("B 업체 글");
+    expect(storedText("company-a:gov")).toBe("A 업체 글");
+    expect(storedText("company-b:gov")).toBe("B 업체 글");
   });
 
   it("buildKakaoReport 를 주면 카톡 보고 단추가 합친 항목(분야 정보 포함)으로 부른다", async () => {
