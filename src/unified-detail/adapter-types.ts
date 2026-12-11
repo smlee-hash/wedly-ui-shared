@@ -506,13 +506,21 @@ export interface UnifiedDetailAdapter {
    * NO.818: 「리포트」 칸 아래 「기업인증 리포트 생성」 (선택 — 미주입 시 단추 없음).
    * generate  사업자번호로 기업인증 리포트 PDF 를 만들어 해당 고객 DB 상세창 첨부 파일에 바로 올린다.
    *           실패는 throw 대신 { ok: false, message }.
+   *           지금 단추(전체판)는 opts 없이, 자금 제외 단추는 { edition: "cert-only" } 로 부른다.
+   * supportsCertOnly  NO.945: true 면 옆에 「인증 리포트(자금 제외) 생성」 단추를 더 그린다
+   *           (정책자금·무상지원금 쪽 없이 인증 내용만 담은 판). 없으면 지금 단추 하나만.
    */
   certReport?: {
     generate: (
       row: Record<string, unknown>,
+      opts?: { edition?: CertReportEdition },
     ) => Promise<{ ok: true; fileName: string } | { ok: false; message: string }>;
+    supportsCertOnly?: boolean;
   };
 }
+
+/** NO.945: 기업인증 리포트 판 — full 은 정책자금·무상지원금 쪽까지 담은 지금 판, cert-only 는 자금 제외판. */
+export type CertReportEdition = "full" | "cert-only";
 
 /** 어댑터가 분야 그룹별로 주입하는 커스텀 편집기 패널의 props (components.sectionPanels 값). */
 export type SectionPanelProps = {

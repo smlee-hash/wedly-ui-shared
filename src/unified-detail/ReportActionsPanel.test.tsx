@@ -75,6 +75,28 @@ describe("ReportActionsPanel — 리포트 생성 버튼 묶음·위계", () => 
   });
 });
 
+describe("ReportActionsPanel — 자금 제외 단추(NO.945)", () => {
+  it("certReport.supportsCertOnly 면 같은 묶음에 「인증 리포트(자금 제외) 생성」이 지금 단추 바로 뒤에 붙고, 없으면 붙지 않는다", async () => {
+    const generate = vi.fn(async () => ({ ok: true as const, fileName: "cert.pdf" }));
+    const withFlag = await mount(
+      <ReportActionsPanel
+        row={ROW}
+        reportRegenerate={{ load: vi.fn(async () => idleStatus()), start: vi.fn() }}
+        certReport={{ generate, supportsCertOnly: true }}
+      />,
+    );
+    const all = Array.from(withFlag.querySelectorAll("button"));
+    const labels = all.map((b) => b.textContent?.trim());
+    const fullAt = labels.indexOf("기업인증 리포트 생성");
+    expect(fullAt).toBeGreaterThan(-1);
+    expect(labels[fullAt + 1]).toBe("인증 리포트(자금 제외) 생성");
+    expect(all[fullAt].parentElement).toBe(all[fullAt + 1].parentElement);
+
+    const plain = await mount(<ReportActionsPanel row={ROW} certReport={{ generate }} />);
+    expect(plain.textContent).not.toContain("자금 제외");
+  });
+});
+
 describe("BasicFilesField — reportMode 빈 상태·팝업 Escape 격리", () => {
   const makeAdapter = (files: Array<{ name: string; url: string; at?: string }>): UnifiedDetailAdapter => ({
     getAllFiles: () => files,

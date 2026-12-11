@@ -226,6 +226,7 @@ export type {
   UnifiedHistoryConfig,
   UnifiedHistoryGroupContext,
   UnifiedHistorySourceSpec,
+  CertReportEdition,
 } from "./unified-detail/adapter-types";
 export { saveFailureKindOf } from "./unified-detail/adapter-types";
 export type { ReportRegenStatus } from "./unified-detail/ReportRegenerateControl";
