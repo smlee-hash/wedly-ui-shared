@@ -249,3 +249,86 @@ describe("CertReportButton — 닫힌 뒤 늦게 온 응답", () => {
     expect(onSaved).not.toHaveBeenCalled();
   });
 });
+
+describe("CertReportButton — 자금 제외판 단추(NO.945)", () => {
+  const CERT_ONLY_IDLE = "인증 리포트(자금 제외) 생성";
+  const CERT_ONLY_BUSY = "자금 제외 리포트 만드는 중…";
+  const buttons = (container: HTMLElement) => Array.from(container.querySelectorAll("button"));
+
+  it("supportsCertOnly 가 없으면 지금 단추 하나만, true 면 「인증 리포트(자금 제외) 생성」이 옆에 더 붙는다", async () => {
+    const plain = await mount({ generate: vi.fn(async () => okResult()) });
+    expect(buttons(plain.container).map((b) => b.textContent)).toEqual([IDLE_TEXT]);
+
+    const withFlag = await mount({ generate: vi.fn(async () => okResult()), supportsCertOnly: true });
+    const both = buttons(withFlag.container);
+    expect(both.map((b) => b.textContent)).toEqual([IDLE_TEXT, CERT_ONLY_IDLE]);
+    expect(both[1].title).toBe("정책자금·무상지원금 쪽 없이 기업인증 내용만 담습니다");
+    expect(both[0].parentElement).toBe(both[1].parentElement);
+  });
+
+  it("자금 제외 단추는 generate(row, { edition: \"cert-only\" }) 를 부르고, 만드는 중 문구는 누른 단추에만 뜨며 두 단추를 다 잠근다", async () => {
+    const pending = deferred<GenerateResult>();
+    const generate = vi.fn<CertAdapter["generate"]>(() => pending.promise);
+    const onSaved = vi.fn();
+    const view = await mount({ generate, supportsCertOnly: true }, { onSaved });
+
+    await act(async () => {
+      buttons(view.container)[1].click();
+    });
+    await flush();
+
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(generate).toHaveBeenCalledWith(ROW, { edition: "cert-only" });
+    const [full, certOnly] = buttons(view.container);
+    expect(full.textContent).toBe(IDLE_TEXT);
+    expect(certOnly.textContent).toBe(CERT_ONLY_BUSY);
+    expect(full.disabled).toBe(true);
+    expect(certOnly.disabled).toBe(true);
+    expect(certOnly.getAttribute("aria-busy")).toBe("true");
+    expect(full.getAttribute("aria-busy")).toBe("false");
+
+    // 만드는 동안 지금 단추를 눌러도 두 번째 요청은 나가지 않는다.
+    await act(async () => {
+      full.click();
+    });
+    await flush();
+    expect(generate).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      pending.resolve(okResult("기업인증리포트_자금제외_가상 주식회사.pdf"));
+    });
+    await flush();
+
+    expect(buttons(view.container).map((b) => b.textContent)).toEqual([IDLE_TEXT, CERT_ONLY_IDLE]);
+    expect(buttons(view.container).every((b) => !b.disabled)).toBe(true);
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(view.status()?.textContent).toContain("기업인증리포트_자금제외_가상 주식회사.pdf");
+  });
+
+  it("단추가 둘이어도 지금 단추는 예전처럼 generate(row) 만 부른다(판 값을 보내지 않음)", async () => {
+    const generate = vi.fn<CertAdapter["generate"]>(async () => okResult());
+    const view = await mount({ generate, supportsCertOnly: true });
+
+    await act(async () => {
+      buttons(view.container)[0].click();
+    });
+    await flush();
+
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(generate.mock.calls[0]).toEqual([ROW]);
+  });
+
+  it("자금 제외판이 실패하면 같은 자리에 안내를 보이고 두 단추를 되살린다", async () => {
+    const generate = vi.fn(async () => ({ ok: false as const, message: "택스봇 자료가 없어 기업인증 리포트를 만들 수 없습니다." }));
+    const view = await mount({ generate, supportsCertOnly: true });
+
+    await act(async () => {
+      buttons(view.container)[1].click();
+    });
+    await flush();
+
+    expect(view.alert()?.textContent).toBe("택스봇 자료가 없어 기업인증 리포트를 만들 수 없습니다.");
+    expect(buttons(view.container).every((b) => !b.disabled)).toBe(true);
+    expect(buttons(view.container)[1].textContent).toBe(CERT_ONLY_IDLE);
+  });
+});

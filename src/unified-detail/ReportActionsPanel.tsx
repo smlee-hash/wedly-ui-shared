@@ -29,6 +29,7 @@ export default function ReportActionsPanel({
       <div className="flex flex-wrap items-center gap-2">
         {regen && <ReportRegenActionButton state={regen} />}
         {cert && <CertReportActionButton state={cert} />}
+        {cert?.certOnly && <CertReportActionButton state={cert} edition="cert-only" />}
       </div>
       {regen && <ReportRegenMeta state={regen} />}
       {regen && <ReportRegenFeedback state={regen} />}
