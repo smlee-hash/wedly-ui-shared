@@ -1192,6 +1192,96 @@ describe("UnifiedHistoryTab — 읽기가 끝나기 전·첫 읽기가 모두 �
     expect(container.textContent).toContain("기록을 불러오지 못했어요");
     errorSpy.mockRestore();
   });
+
+  it("한 분야에만 씨앗이 있고 다른 분야에 씨앗과 seedPending 이 모두 없으면 첫 읽기 전까지 씨앗 있는 분야 숫자만 보이고 다른 분야와 전체는 0(흐림)으로 보이지 않는다", async () => {
+    const taxGate = deferred<HistoryFetchResult>();
+    const govGate = deferred<HistoryFetchResult>();
+    const certGate = deferred<HistoryFetchResult>();
+    const tax = makeSource("tax", [TAX_ONLY], { seed: [TAX_ONLY] });
+    const gov = makeSource("gov", [GOV_ONLY]);
+    const cert = makeSource("cert", []);
+    tax.fetch.mockImplementationOnce(() => taxGate.promise);
+    gov.fetch.mockImplementationOnce(() => govGate.promise);
+    cert.fetch.mockImplementationOnce(() => certGate.promise);
+    await render([tax, gov, cert]);
+
+    // 읽기 전: 씨앗이 있는 경정청구 목록·숫자는 바로 보이고, 씨앗이 없는 정부지원금·인증과 전체는 건수를 몰라 가려져 있으며 흐리지 않다.
+    expect(shownTexts()).toEqual([TAX_ONLY.text]);
+    expect(q(".animate-spin")).toBeNull();
+
+    const taxSpan = must(filterButton("tax").lastElementChild, "경정청구 숫자 칸");
+    expect(countOf(filterButton("tax"))).toBe("1");
+    expect(taxSpan.classList.contains("invisible")).toBe(false);
+    expect(taxSpan.hasAttribute("data-count-pending")).toBe(false);
+    expect(filterButton("tax").className).not.toContain("opacity-60");
+
+    for (const key of ["all", "gov", "cert"] as const) {
+      const btn = filterButton(key);
+      const span = must(btn.lastElementChild, `${key} 숫자 칸`);
+      expect(span.classList.contains("invisible")).toBe(true);
+      expect(span.hasAttribute("data-count-pending")).toBe(true);
+      expect(btn.className).not.toContain("opacity-60");
+    }
+
+    // 첫 읽기가 끝나면 모든 단추 숫자가 보이고 정말 0건인 인증만 흐려진다.
+    await act(async () => {
+      taxGate.resolve({ comments: [TAX_ONLY] });
+      govGate.resolve({ comments: [GOV_ONLY] });
+      certGate.resolve({ comments: [] });
+    });
+    await settle(0);
+
+    const after = filterButtons();
+    expect(after.map(countOf)).toEqual(["2", "1", "1", "0"]);
+    for (const button of after) {
+      const numberSpan = must(button.lastElementChild, "숫자 칸");
+      expect(numberSpan.classList.contains("invisible")).toBe(false);
+      expect(numberSpan.hasAttribute("data-count-pending")).toBe(false);
+    }
+    expect(after.map((button) => button.className.includes("opacity-60"))).toEqual([false, false, false, true]);
+  });
+
+  it("모든 분야가 씨앗(빈 배열 포함)을 가지면 첫 읽기 전에도 전체와 각 분야 숫자가 보이고 빈 씨앗 분야만 흐려진다", async () => {
+    const pending = deferred<HistoryFetchResult>();
+    const tax = makeSource("tax", [TAX_ONLY], { seed: [TAX_ONLY] });
+    const gov = makeSource("gov", [], { seed: [] });
+    tax.fetch.mockImplementationOnce(() => pending.promise);
+    gov.fetch.mockImplementationOnce(() => pending.promise);
+    await render([tax, gov]);
+
+    const buttons = filterButtons();
+    expect(buttons.map(countOf)).toEqual(["1", "1", "0"]);
+    for (const button of buttons) {
+      const numberSpan = must(button.lastElementChild, "숫자 칸");
+      expect(numberSpan.classList.contains("invisible")).toBe(false);
+      expect(numberSpan.hasAttribute("data-count-pending")).toBe(false);
+    }
+    expect(buttons.map((button) => button.className.includes("opacity-60"))).toEqual([false, false, true]);
+  });
+
+  it("빈 씨앗 분야와 씨앗 없는 분야가 섞여 있으면 첫 읽기 전에 빈 씨앗 분야만 0(흐림)이고 씨앗 없는 분야와 전체는 가려진다", async () => {
+    const pending = deferred<HistoryFetchResult>();
+    const tax = makeSource("tax", [], { seed: [] });
+    const gov = makeSource("gov", [GOV_ONLY]);
+    tax.fetch.mockImplementationOnce(() => pending.promise);
+    gov.fetch.mockImplementationOnce(() => pending.promise);
+    await render([tax, gov]);
+
+    const taxBtn = filterButton("tax");
+    const taxSpan = must(taxBtn.lastElementChild, "경정청구 숫자 칸");
+    expect(countOf(taxBtn)).toBe("0");
+    expect(taxSpan.classList.contains("invisible")).toBe(false);
+    expect(taxSpan.hasAttribute("data-count-pending")).toBe(false);
+    expect(taxBtn.className).toContain("opacity-60");
+
+    for (const key of ["all", "gov"] as const) {
+      const btn = filterButton(key);
+      const span = must(btn.lastElementChild, `${key} 숫자 칸`);
+      expect(span.classList.contains("invisible")).toBe(true);
+      expect(span.hasAttribute("data-count-pending")).toBe(true);
+      expect(btn.className).not.toContain("opacity-60");
+    }
+  });
 });
 
 describe("UnifiedHistoryTab — 떠날 때 보내기·카톡 보고", () => {
