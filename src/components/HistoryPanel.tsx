@@ -99,11 +99,12 @@ export type HistoryFetchResult = {
    */
   draftCheckTexts?: string[];
   /**
-   * 아직 서버에서 한 번도 읽지 못한(읽기가 실패한) 칸(draftScope) 목록(선택).
-   * 지금 기록할 칸(draftScope)이 여기 들어 있으면, 그 칸의 서버 목록을 아직 모르는 것이므로
-   * 담아 둔 글 되살리기 대조를 보류하고 그 칸이 읽힐 때까지 기다린다(중복 등록 방지).
+   * 분야(draftScope)마다 서버에서 실제로 읽어 온 글 목록.
+   * 이 값이 있으면 지금 `draftScope` 키가 들어 있을 때만 담아 둔 글을 대조한다 —
+   * 통합 히스토리에서 한 분야 읽기만 실패했을 때 못 읽은 분야의 담아 둔 글을 「서버에 없다」로 잘못 판단해
+   * 입력칸에 되살려 두 번 올리는 일을 막는다.
    */
-  draftCheckPendingScopes?: string[];
+  draftCheckTextsByScope?: Record<string, string[]>;
 };
 
 export type HistoryAdapter = {
@@ -334,27 +335,35 @@ export function HistoryPanel({
   // 한 번이라도 제대로 불러온 적이 있나 — 자동 새로고침이 한 번 삐끗했다고 입력칸을 없애면
   // 치던 글이 통째로 날아간다(적대적 검토 지적). 첫 불러오기 실패만 잠근다.
   const [everLoaded, setEverLoaded] = useState(false);
-  // 서버 읽기가 한 번이라도 성공했나 — 담아 둔 글 되살리기는 이것을 기다린다. 저장 응답(applySavedList)은 이것을 켜지 않는다.
-  const [everRead, setEverRead] = useState(false);
-  // 아직 한 번도 서버에서 못 읽은 칸(draftScope) — 그 칸이 기록할 곳이면 되살리기 대조를 보류한다.
-  const [draftCheckPendingScopes, setDraftCheckPendingScopes] = useState<string[]>([]);
-  // 창을 닫지 않고 업체(draftId)만 바뀔 때 옛 업체의 읽기 완료 표시·미확인 칸을 렌더 중에 바로 비운다(파생 상태).
+  // 서버 읽기가 성공할 때마다 1씩 늘어난다(0 이면 아직 읽기 전) — 담아 둔 글 되살리기는 실제 서버 읽기를 기다리고,
+  // 일부 분야 읽기 실패 뒤 다음 읽기에서 그 분야가 마침내 읽혔을 때도 다시 대조한다. 저장 응답(applySavedList)은 올리지 않는다.
+  const [readVersion, setReadVersion] = useState(0);
+  // 창을 닫지 않고 업체(draftId)만 바뀔 때 옛 업체의 읽기 완료 표시(readVersion)를 렌더 중에 바로 비운다(파생 상태).
   const [seenDraftId, setSeenDraftId] = useState<string | undefined>(draftId);
   const [companySwitchSeq, setCompanySwitchSeq] = useState(0);
   if (draftId && seenDraftId && draftId !== seenDraftId) {
     setSeenDraftId(draftId);
-    setEverRead(false);
-    setDraftCheckPendingScopes([]);
+    setReadVersion(0);
     setCompanySwitchSeq((n) => n + 1);
   } else if (draftId && !seenDraftId) {
     setSeenDraftId(draftId);
   }
-  // 업체(draftId)가 바뀔 때마다 올리는 번호 — 이전 업체에서 출발한 늦은 읽기·저장 응답을 버리는 데 쓴다.
+  // 업체(draftId)가 바뀔 때마다 올리는 번호 — 이전 업체에서 출발한 늦은 저장 응답을 버리는 데 쓴다.
   const readEpochRef = useRef(0);
   // 등록 요청이 진행 중인 열쇠 — 전송 도중 기록할 곳을 바꿔도 전송 중인 글이 새 분야로 옮겨지거나 새 분야 글을 지우지 않게 한다.
   const sendingKeyRef = useRef<string | undefined>(undefined);
   // 등록·수정·삭제가 서버에 성공한 횟수 — 그보다 먼저 출발한 읽기 결과를 버리는 데 쓴다(fetchComments).
   const writeSeqRef = useRef(0);
+  // 현재 살아 있는 최신 읽기 번호 — 더 새 읽기가 출발하거나 언마운트·어댑터 교체가 일어나면 옛 읽기는 상태와 재읽기를 건드리지 않는다.
+  const fetchSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      fetchSeqRef.current += 1;
+    };
+  }, []);
   // 저장 응답은 서버가 돌려준 최신 목록 전체다. 첫 읽기가 끝나기 전에 쓴 글도 「불러오는 중」 뒤에 가리지 않고 바로 보인다.
   const applySavedList = useCallback((updated: UnifiedComment[]) => {
     writeSeqRef.current += 1;
@@ -363,8 +372,10 @@ export function HistoryPanel({
     setEverLoaded(true);
     setSelfLoadError(null);
   }, []);
-  /** 마지막으로 성공한 서버 읽기의 글 전부 — 담아 둔 글 되살리기는 씨앗이 아니라 이것과 대조한다. */
+  /** 마지막으로 성공한 서버 읽기의 글 전부와 분야별 글 — 담아 둔 글 되살리기는 씨앗이 아니라 이것과 대조한다. */
   const lastReadTextsRef = useRef<string[]>([]);
+  const lastReadTextsByScopeRef = useRef<Record<string, string[]> | null>(null);
+  const lastReadAdapterRef = useRef<HistoryAdapter | null>(null);
   // ★부모가 준 목록이 실제로 바뀌면 따라간다(2026-08-26). 내용이 같으면 흔들지 않는다.
   //  전에는 첫 그림 때 한 번만 쓰여서, 저장 실패로 부모가 목록을 되돌려도 화면엔 글이 남았다.
   const seedSig = useMemo(
@@ -586,36 +597,47 @@ export function HistoryPanel({
 
   // R4: adapter.fetch instead of raw fetch
   const fetchComments = useCallback(async () => {
-    // 읽기가 출발한 뒤 등록·수정·삭제가 끝났거나 업체(draftId)가 바뀌었으면 이 읽기 결과는 옛것이다 — 버린다.
-    const readEpoch = readEpochRef.current;
-    const writesAtStart = writeSeqRef.current;
+    const seq = ++fetchSeqRef.current;
     try {
-      const r = await adapter.fetch();
-      if (readEpochRef.current !== readEpoch) return;
-      // 담아 둔 글은 패널을 열기 전에 보낸 것이라, 이 패널에서 쓰기 전에 출발한 읽기로 대조해도 맞다 —
-      // 그래서 대조 기준은 옛 읽기로도 채우고, 화면 목록만 아래에서 버린다.
-      lastReadTextsRef.current = r.draftCheckTexts ?? r.comments.map((c) => c.text);
-      const pendingScopes = r.draftCheckPendingScopes ?? [];
-      setDraftCheckPendingScopes((prev) =>
-        prev.length === pendingScopes.length && prev.every((v, i) => v === pendingScopes[i]) ? prev : pendingScopes,
-      );
-      setEverRead(true);
-      if (writeSeqRef.current !== writesAtStart) return;
-      setComments(r.comments);
-      if (r.latestMemo !== undefined) setLatestMemo(r.latestMemo);
-      if (r.memoCount !== undefined) setMemoCount(r.memoCount);
-      onCountChange?.(r.comments.length);
-      setSelfLoadError(null);
-      setEverLoaded(true);
-    } catch (err) {
-      if (readEpochRef.current !== readEpoch) return;
-      // 실패한 읽기보다 뒤에 끝난 저장이 이미 서버 목록을 받아 왔다 — 옛 실패로 오류 상자를 띄우지 않는다.
-      if (writeSeqRef.current !== writesAtStart) return;
-      // ★전에는 여기서 기록만 남기고 빈 목록을 그대로 뒀다 — 사용자는 "기록 0건"으로 읽었다.
-      console.error("Failed to fetch comments:", err);
-      setSelfLoadError(loadFailureMessage(err));
+      while (true) {
+        // 읽기가 출발한 뒤 등록·수정·삭제가 끝났으면 이 읽기 결과는 그보다 옛것이다 — 방금 쓴 글을 지우지 않게 버리고,
+        // 자동 새로고침이 없는 패널에서도 메모 칸·건수·오류 상자가 바로 맞도록 새 읽기를 한 번 더 돌린다.
+        const writesAtStart = writeSeqRef.current;
+        try {
+          const r = await adapter.fetch();
+          if (fetchSeqRef.current !== seq) return;
+          // 담아 둔 글은 패널을 열기 전에 보낸 것이라, 이 패널에서 쓰기 전에 출발한 읽기로 대조해도 맞다 —
+          // 그래서 대조 기준은 옛 읽기로도 채우고, 화면 목록만 아래에서 버린다.
+          lastReadTextsRef.current = r.draftCheckTexts ?? r.comments.map((c) => c.text);
+          lastReadTextsByScopeRef.current = r.draftCheckTextsByScope ?? null;
+          lastReadAdapterRef.current = adapter;
+          setReadVersion((v) => v + 1);
+          if (writeSeqRef.current !== writesAtStart) {
+            if (!mountedRef.current) return;
+            continue;
+          }
+          setComments(r.comments);
+          if (r.latestMemo !== undefined) setLatestMemo(r.latestMemo);
+          if (r.memoCount !== undefined) setMemoCount(r.memoCount);
+          onCountChange?.(r.comments.length);
+          setSelfLoadError(null);
+          setEverLoaded(true);
+          return;
+        } catch (err) {
+          if (fetchSeqRef.current !== seq) return;
+          // 실패한 읽기보다 뒤에 끝난 저장이 이미 서버 목록을 받아 왔다 — 옛 실패로 오류 상자를 띄우지 않고 다시 읽어 맞춘다.
+          if (writeSeqRef.current !== writesAtStart) {
+            if (!mountedRef.current) return;
+            continue;
+          }
+          // ★전에는 여기서 기록만 남기고 빈 목록을 그대로 뒀다 — 사용자는 "기록 0건"으로 읽었다.
+          console.error("Failed to fetch comments:", err);
+          setSelfLoadError(loadFailureMessage(err));
+          return;
+        }
+      }
     } finally {
-      if (readEpochRef.current === readEpoch) setLoading(false);
+      if (fetchSeqRef.current === seq) setLoading(false);
     }
   }, [adapter, onCountChange]);
 
@@ -625,9 +647,14 @@ export function HistoryPanel({
     // R5: gate polling on pollingIntervalMs > 0 and use prop value
     if (pollingIntervalMs > 0) {
       const intervalId = setInterval(fetchComments, pollingIntervalMs);
-      return () => clearInterval(intervalId);
+      return () => {
+        fetchSeqRef.current += 1;
+        clearInterval(intervalId);
+      };
     }
-    return undefined;
+    return () => {
+      fetchSeqRef.current += 1;
+    };
   }, [fetchComments, pollingIntervalMs, companySwitchSeq]);
 
   useEffect(() => {
@@ -672,13 +699,19 @@ export function HistoryPanel({
     }
     lastKeyRef.current = { id: draftId, key: draftKey };
     if (last === null || last.key === draftKey) {
-      if (restoredKeyRef.current !== draftKey && readDraft(draftKey)) setDraftChecking(true);
+      const existing = readDraft(draftKey);
+      const existingLive = existing !== null && !isDraftExpired(existing, Date.now());
+      if (existing !== null && !existingLive) clearDraft(draftKey);
+      if (restoredKeyRef.current !== draftKey && existingLive) setDraftChecking(true);
       return;
     }
     // 업체(draftId)가 바뀌었으면 옛 업체의 마지막 읽기 글과 진행 중 읽기를 버리고 새 첫 읽기를 기다린다.
     if (last.id !== draftId) {
       readEpochRef.current += 1;
+      fetchSeqRef.current += 1;
       lastReadTextsRef.current = [];
+      lastReadTextsByScopeRef.current = null;
+      lastReadAdapterRef.current = null;
     }
     const incoming = readDraft(draftKey);
     const incomingLive = incoming !== null && !isDraftExpired(incoming, Date.now());
@@ -696,34 +729,48 @@ export function HistoryPanel({
     setDraftChecking(incomingLive);
   }, [draftId, draftKey]);
 
-  const draftScopePending = Boolean(draftScope && draftCheckPendingScopes.includes(draftScope));
-
   // ① 다시 열었을 때(또는 열쇠가 바뀌었을 때): 담아 둔 글이 서버에 없으면 입력칸에 되살린다.
   useEffect(() => {
     // ★씨앗(seedComments)을 받은 패널은 loading 이 처음부터 false 라서, 첫 서버 읽기 전에 씨앗만 보고 판단하면
     //  떠날 때 이미 보낸 글이 씨앗에 없어 「서버에 없다」로 보고 작성칸에 되살려 두 번 올라간다(2026-12-07 화면 검토 지적).
     //  첫 읽기가 성공할 때까지 기다린다 — 읽기가 계속 실패하면 담아 둔 글은 지우지 않고 그대로 둔다(되살리지도 않는다).
-    //  저장 응답(applySavedList)은 분야 단추로 걸러진 목록일 수 있어 대조 기준이 못 된다 — 실제 서버 읽기(everRead)를 기다린다.
-    //  일부 분야 읽기만 실패해 지금 기록할 칸(draftScope)을 아직 못 읽었으면 그 칸이 읽힐 때까지 기다린다.
-    if (!draftKey || restoredKeyRef.current === draftKey || loading || !everRead || draftScopePending) return;
+    //  저장 응답(applySavedList)은 분야 단추로 걸러진 목록일 수 있어 대조 기준이 못 된다 — 실제 서버 읽기(readVersion)를 기다린다.
+    if (!draftKey || restoredKeyRef.current === draftKey || loading) return;
+    const saved = readDraft(draftKey);
+    if (!saved) {
+      restoredKeyRef.current = draftKey;
+      setDraftChecking(false);
+      return;
+    }
+    if (isDraftExpired(saved, Date.now())) {
+      clearDraft(draftKey);
+      restoredKeyRef.current = draftKey;
+      setDraftChecking(false);
+      return;
+    }
+    if (readVersion === 0 || lastReadAdapterRef.current !== adapter) return;
     // ★못 불러온 상태의 빈 목록을 "서버에 없다"로 믿으면, 이미 등록된 글을 또 되살려
     //  사용자가 보내기를 누르는 순간 같은 글이 2건이 된다(적대적 검토 지적).
     if (shownLoadError) return;
+    const byScope = lastReadTextsByScopeRef.current;
+    let checkTexts: string[];
+    if (draftScope && byScope !== null) {
+      // 통합 히스토리에서 지금 기록할 분야 읽기가 아직 성공하지 않았으면 대조를 미룬다 —
+      // 다른 분야 목록만 보고 「서버에 없다」로 잘못 판단해 이미 올라간 글을 되살리지 않게.
+      if (!Object.prototype.hasOwnProperty.call(byScope, draftScope)) return;
+      checkTexts = byScope[draftScope];
+    } else {
+      checkTexts = lastReadTextsRef.current;
+    }
     restoredKeyRef.current = draftKey;
     setDraftChecking(false);
-    const saved = readDraft(draftKey);
-    if (!saved) return;
-    if (isDraftExpired(saved, Date.now())) {
-      clearDraft(draftKey);
-      return;
-    }
-    // 화면 목록(comments)은 분야 단추로 걸러졌을 수 있다 — 서버에서 읽은 글 전부와 대조한다.
-    if (!shouldRestoreDraft(saved.text, lastReadTextsRef.current)) {
+    // 화면 목록(comments)은 분야 단추로 걸러졌을 수 있다 — 서버에서 읽은 글 전부(또는 해당 분야 글)와 대조한다.
+    if (!shouldRestoreDraft(saved.text, checkTexts)) {
       clearDraft(draftKey); // 떠날 때 보낸 것이 실제로 들어갔다 — 담아 둔 것을 버린다
       return;
     }
     setDraft((cur) => (cur.trim() ? cur : saved.text));
-  }, [draftKey, loading, everRead, shownLoadError, draftScopePending]);
+  }, [adapter, draftKey, draftScope, loading, readVersion, shownLoadError]);
 
   // ② 치는 동안 계속 담아 둔다(잠깐 쉬었다 담아 두어 글자마다 저장하지 않게).
   useEffect(() => {
