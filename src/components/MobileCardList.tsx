@@ -9,12 +9,35 @@
  */
 
 import type { ReactNode } from "react";
+import { MessageSquare, Phone, User } from "lucide-react";
 import { cn } from "../lib/cn";
 import type { ColumnDef } from "../types/columns";
 import { formatDate } from "../lib/utils";
 
 // SubsidyClient.tsx 내부 타입과 동일하게 유지
 type RowData = Record<string, string | number | boolean | null>;
+
+// 카드 항목 칸 한 칸(두 칸 격자의 반)에 들어가는 글자 폭 — 13px 글자 기준 약 11자(한글).
+// 넘으면 두 칸을 모두 써서 값이 잘리거나 세 줄로 접히지 않게 한다.
+const HALF_CELL_EM = 11;
+
+/** 한글·한자·전각은 1글자, 나머지는 0.58글자 폭으로 어림한다. */
+function approxTextEm(s: string): number {
+  let n = 0;
+  for (const ch of s) n += /[\u1100-\u11FF\u3000-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]/.test(ch) ? 1 : 0.58;
+  return n;
+}
+
+/** 전화번호 꼴이면 tel: 주소에 넣을 숫자만 돌려준다. 아니면 null. */
+function telDigits(value: string): string | null {
+  if (!/^[\d\s\-+().]+$/.test(value)) return null;
+  const digits = value.replace(/[^\d+]/g, "");
+  return digits.replace(/\D/g, "").length >= 8 && digits.replace(/\D/g, "").length <= 13 ? digits : null;
+}
+
+function cellText(v: unknown): string {
+  return typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "";
+}
 
 type Props = {
   // 표시 모드 — 표 모드일 때 카드 숨김
@@ -86,6 +109,12 @@ export function MobileCardList({
           const status = typeof row[statusKey] === "string" ? (row[statusKey] as string) : "";
           const statusColor = getStatusClass(status);
           const cfClass = getConditionalFormatClass(row);
+          const subLeft = cellText(row[subtitleLeftKey]);
+          const subRight = cellText(row[subtitleRightKey]);
+          const tel = subRight ? telDigits(subRight) : null;
+          const commentCount = typeof row._commentCount === "number" && row._commentCount > 0 ? row._commentCount : 0;
+          // 머리(상호·대표자·연락처·상태)에 이미 보이는 값은 항목 칸에 다시 그리지 않는다.
+          const headerKeys = new Set([titleKey, subtitleLeftKey, subtitleRightKey, statusKey].filter(Boolean));
           return (
             <div
               // 차수별로 펼친 줄은 _id 를 공유하므로 줄마다 다른 _rowKey 를 먼저 쓴다(카드 자리 섞임 방지).
@@ -96,41 +125,64 @@ export function MobileCardList({
               )}
               onClick={() => openRow(row)}
             >
-              <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                  <span className="font-semibold text-sm text-wedly-t1 truncate">
-                    {String(row[titleKey] || "-")}
-                  </span>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openRow(row, "history");
-                    }}
-                    className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-wedly-muted text-[11px] flex-shrink-0"
-                    title="히스토리"
-                  >
-                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
-                      <path d="M2 3h12v8a1 1 0 01-1 1H5l-3 3V3z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-                    </svg>
-                    {typeof row._commentCount === "number" && row._commentCount > 0 && (
-                      <span className="tabular-nums font-medium">{row._commentCount}</span>
-                    )}
-                  </button>
-                </div>
+              {/* ① 눈이 먼저 갈 한 줄 — 상호(굵게) + 상태 배지 */}
+              <div className="flex items-start justify-between gap-2">
+                <span className="min-w-0 flex-1 line-clamp-2 break-keep text-wedly-section font-bold text-wedly-t1">
+                  {String(row[titleKey] || "-")}
+                </span>
                 {status && (
-                  <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium whitespace-nowrap ml-2", statusColor)}>
+                  <span
+                    className={cn(
+                      "mt-px max-w-[45%] shrink-0 truncate rounded-full px-2 py-0.5 text-xs font-semibold",
+                      statusColor,
+                    )}
+                    title={status}
+                  >
                     {status}
                   </span>
                 )}
               </div>
-              <div className="flex items-center justify-between text-xs text-wedly-muted">
-                <span>{typeof row[subtitleLeftKey] === "string" ? (row[subtitleLeftKey] as string) : "-"}</span>
-                <span className="text-wedly-t2">
-                  {typeof row[subtitleRightKey] === "string" ? (row[subtitleRightKey] as string) : "-"}
-                </span>
+              {/* ② 그 밑 한 단계 옅은 줄 — 대표자·연락처(눌러서 전화)·히스토리 */}
+              <div className="mt-1 flex min-h-8 items-center gap-3 text-wedly-sub text-wedly-t2">
+                {subLeft && (
+                  <span className="inline-flex min-w-0 items-center gap-1">
+                    <User className="h-3.5 w-3.5 shrink-0 text-wedly-muted" aria-hidden="true" />
+                    <span className="truncate">{subLeft}</span>
+                  </span>
+                )}
+                {subRight &&
+                  (tel ? (
+                    <a
+                      href={`tel:${tel}`}
+                      className="inline-flex shrink-0 items-center gap-1 tabular-nums text-wedly-t2"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <Phone className="h-3.5 w-3.5 shrink-0 text-wedly-muted" aria-hidden="true" />
+                      {subRight}
+                    </a>
+                  ) : (
+                    <span className="inline-flex min-w-0 items-center gap-1">
+                      <Phone className="h-3.5 w-3.5 shrink-0 text-wedly-muted" aria-hidden="true" />
+                      <span className="truncate">{subRight}</span>
+                    </span>
+                  ))}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openRow(row, "history");
+                  }}
+                  className="-mr-2 ml-auto inline-flex min-h-8 shrink-0 items-center gap-1 rounded-md px-2 text-wedly-muted"
+                  title="히스토리"
+                  aria-label={commentCount > 0 ? `히스토리 ${commentCount}건` : "히스토리"}
+                >
+                  <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                  {commentCount > 0 && <span className="tabular-nums font-medium">{commentCount}</span>}
+                </button>
               </div>
               {mobileCardFields.length > 0 && (() => {
                 const visible = mobileCardFields
+                  .filter((k) => !headerKeys.has(k))
                   .map((k) => {
                     const col = allColumns.find((c) => c.key === k);
                     // 비어 있고 라벨이 팀장/팀원이면 같은 패턴의 다른 키에서 fallback (표 셀·상세 모달 같은 좁은 규칙)
@@ -188,69 +240,70 @@ export function MobileCardList({
                     }
                     // 렌더러용 컬럼 — 매칭 컬럼이 없으면(팀장/팀원 fallback 키) 라벨로 사람 컬럼 합성
                     const effectiveCol: ColumnDef = col ?? ({ key: k, label, type: "person" } as ColumnDef);
-                    return { key: k, label, display, col: effectiveCol, rawValue };
+                    const wide = approxTextEm(display) > HALF_CELL_EM;
+                    return { key: k, label, display, col: effectiveCol, rawValue, wide };
                   })
                   .filter(
-                    (x): x is { key: string; label: string; display: string; col: ColumnDef; rawValue: string | number | boolean } => !!x,
+                    (
+                      x,
+                    ): x is {
+                      key: string;
+                      label: string;
+                      display: string;
+                      col: ColumnDef;
+                      rawValue: string | number | boolean;
+                      wide: boolean;
+                    } => !!x,
                   );
                 if (visible.length === 0) return null;
 
-                // 새 방식: 앱이 셀 렌더러를 넘기면 표 셀과 100% 같은 형식·색으로, 줄마다 한 항목(세로 목록)으로 표시.
-                // 팀원이 1명이든 여러 명이든 줄 구조가 같아 카드가 항상 균일.
-                if (renderFieldValue) {
+                // 렌더러 없는 앱(기존 방식)의 팀장·팀원 칩 — 이름마다 하나
+                const renderLegacyValue = (v: (typeof visible)[number]): ReactNode => {
+                  const norm = (v.label || "").replace(/\s/g, "").toLowerCase();
+                  const isLeader = norm === "팀장" || norm === "담당팀장" || norm === "담당사무장";
+                  const isMember = norm === "팀원" || norm === "담당팀원";
+                  if (!isLeader && !isMember) return v.display;
+                  const chipBg = isLeader ? "bg-wedly-bg-blue" : "bg-wedly-bg-green";
+                  const chipText = isLeader ? "text-wedly-accent-ink" : "text-wedly-green-ink";
+                  const dotColor = isLeader ? "bg-wedly-accent" : "bg-wedly-green";
+                  const names = String(v.display).split(",").map((s) => s.trim()).filter(Boolean);
                   return (
-                    <div className="flex flex-col gap-1.5 mt-2 pt-2 border-t border-wedly-bd/60">
-                      {visible.map((v) => (
-                        <div key={v.key} className="flex items-start gap-2 text-xs">
-                          <span className="text-wedly-muted/70 flex-shrink-0">{v.label}</span>
-                          <span className="min-w-0 flex-1 text-wedly-t2">
-                            {renderFieldValue(v.col, v.rawValue, row)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  );
-                }
-
-                // 기존 방식(렌더러 미제공 앱 — 일루아·ERP 등): 가로 흐름 그대로 유지
-                return (
-                  <div className="flex items-center flex-wrap gap-x-3 gap-y-1 text-xs text-wedly-muted mt-1.5 pt-1.5 border-t border-wedly-bd/60">
-                    {visible.map((v) => {
-                      const norm = (v.label || "").replace(/\s/g, "").toLowerCase();
-                      const isLeader = norm === "팀장" || norm === "담당팀장" || norm === "담당사무장";
-                      const isMember = norm === "팀원" || norm === "담당팀원";
-                      if (isLeader || isMember) {
-                        const chipBg = isLeader ? "bg-wedly-bg-blue" : "bg-wedly-bg-green";
-                        const chipText = isLeader ? "text-wedly-accent-ink" : "text-wedly-green-ink";
-                        const dotColor = isLeader ? "bg-wedly-accent" : "bg-wedly-green";
-                        const names = String(v.display).split(",").map((s) => s.trim()).filter(Boolean);
-                        return (
-                          <span key={v.key} className="inline-flex items-center gap-1 flex-wrap">
-                            <span className="text-wedly-muted/70">{v.label}</span>
-                            {names.map((n) => (
-                              <span
-                                key={n}
-                                className={cn(
-                                  "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap",
-                                  chipBg,
-                                  chipText,
-                                )}
-                              >
-                                <span className={cn("inline-block w-1.5 h-1.5 rounded-full", dotColor)} aria-hidden="true" />
-                                {n}
-                              </span>
-                            ))}
-                          </span>
-                        );
-                      }
-                      return (
-                        <span key={v.key}>
-                          <span className="text-wedly-muted/70">{v.label}</span>{" "}
-                          <span className="text-wedly-t2">{v.display}</span>
+                    <span className="inline-flex flex-wrap items-center gap-1">
+                      {names.map((n) => (
+                        <span
+                          key={n}
+                          className={cn(
+                            "inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                            chipBg,
+                            chipText,
+                          )}
+                        >
+                          <span className={cn("inline-block h-1.5 w-1.5 rounded-full", dotColor)} aria-hidden="true" />
+                          {n}
                         </span>
-                      );
-                    })}
-                  </div>
+                      ))}
+                    </span>
+                  );
+                };
+
+                // 라벨-값 격자: 두 칸, 칸마다 라벨(작고 옅게) 위·값(진하고 굵게) 아래 — 줄이 맞아 훑어 읽힌다.
+                // 앱이 셀 렌더러를 넘기면 값은 표 셀과 같은 형식·색으로 그린다.
+                return (
+                  <dl
+                    data-card-fields="true"
+                    className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2.5 border-t border-wedly-bd/60 pt-2.5"
+                  >
+                    {visible.map((v) => (
+                      <div key={v.key} data-card-field={v.key} className={cn("min-w-0", v.wide && "col-span-2")}>
+                        <dt data-card-label="true" className="truncate text-wedly-hint text-wedly-muted">
+                          {v.label}
+                        </dt>
+                        <dd className="mt-0.5 min-w-0 break-keep text-wedly-sub font-semibold tabular-nums text-wedly-t1 [overflow-wrap:anywhere]">
+                          {renderFieldValue ? renderFieldValue(v.col, v.rawValue, row) : renderLegacyValue(v)}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
                 );
               })()}
             </div>
