@@ -1605,6 +1605,226 @@ describe("UnifiedHistoryTab — 떠날 때 보내기·카톡 보고", () => {
     expect(storedText("company-b:gov")).toBe("B 업체 글");
   });
 
+  it("전송 요청이 끝나기 전에 기록할 곳을 바꾸면 새 분야의 치던 글·보관함을 지우지 않고 전송한 분야 열쇠만 지운다", async () => {
+    stashDraft(`${REOPEN_DRAFT_ID}:tax`, "경정청구 담아 둔 글");
+    const tax = makeSource("tax", [TAX_ONLY]);
+    const gov = makeSource("gov", [GOV_ONLY]);
+    const sendGate = deferred<UnifiedComment[]>();
+    gov.create.mockImplementationOnce(() => sendGate.promise);
+    await render([tax, gov], { draftId: REOPEN_DRAFT_ID, contextDomain: "gov" });
+    await typeInto(composerTextarea(), "정부지원금 보낼 글");
+    await settle(600);
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBe("정부지원금 보낼 글");
+
+    // 등록 시작(응답 전)
+    await click(sendButton(), "등록 단추");
+    expect(gov.create).toHaveBeenCalledTimes(1);
+
+    // 응답 전에 기록할 곳을 경정청구로 바꾼다 → 경정청구에 담아 둔 글이 작성칸에 되살아난다.
+    await pickCompose("tax");
+    await settle(0);
+    expect(composerTextarea().value).toBe("경정청구 담아 둔 글");
+    expect(storedText(`${REOPEN_DRAFT_ID}:tax`)).toBe("경정청구 담아 둔 글");
+
+    // 이제 정부지원금 등록 응답이 돌아온다 → 경정청구 작성칸·보관함은 그대로, 정부지원금 열쇠만 비워진다.
+    await act(async () => {
+      sendGate.resolve([GOV_ONLY, mk("g-new", "정부지원금 보낼 글", 5)]);
+    });
+    await settle(600);
+
+    expect(composerTextarea().value).toBe("경정청구 담아 둔 글");
+    expect(storedText(`${REOPEN_DRAFT_ID}:tax`)).toBe("경정청구 담아 둔 글");
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBeNull();
+  });
+
+  it("전송 요청이 끝나기 전에 빈 다른 분야로 기록할 곳을 바꿔도 전송 중인 글이 새 분야로 옮겨지지 않는다", async () => {
+    const tax = makeSource("tax", [TAX_ONLY]);
+    const gov = makeSource("gov", [GOV_ONLY]);
+    const sendGate = deferred<UnifiedComment[]>();
+    gov.create.mockImplementationOnce(() => sendGate.promise);
+    await render([tax, gov], { draftId: REOPEN_DRAFT_ID, contextDomain: "gov" });
+    await typeInto(composerTextarea(), "정부지원금 전송 중 글");
+    await settle(600);
+
+    await click(sendButton(), "등록 단추");
+    await pickCompose("tax");
+    await settle(600);
+
+    // 전송 중인 글이 경정청구 작성칸·보관함으로 옮겨지지 않아야 한다.
+    expect(composerTextarea().value).toBe("");
+    expect(storedText(`${REOPEN_DRAFT_ID}:tax`)).toBeNull();
+
+    await act(async () => {
+      sendGate.resolve([GOV_ONLY, mk("g-new", "정부지원금 전송 중 글", 5)]);
+    });
+    await settle(600);
+    expect(composerTextarea().value).toBe("");
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBeNull();
+    expect(storedText(`${REOPEN_DRAFT_ID}:tax`)).toBeNull();
+  });
+
+  it("전송 요청이 실패했을 때 이미 다른 분야로 바꿨다면 새 분야 작성칸을 덮지 않고 원래 분야 열쇠에만 남겨 둔다", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    stashDraft(`${REOPEN_DRAFT_ID}:tax`, "경정청구 글");
+    const tax = makeSource("tax", [TAX_ONLY]);
+    const gov = makeSource("gov", [GOV_ONLY]);
+    let rejectSend!: (err: Error) => void;
+    gov.create.mockImplementationOnce(
+      () =>
+        new Promise<UnifiedComment[]>((_, reject) => {
+          rejectSend = reject;
+        }),
+    );
+    await render([tax, gov], { draftId: REOPEN_DRAFT_ID, contextDomain: "gov" });
+    await typeInto(composerTextarea(), "실패할 정부지원금 글");
+    await settle(600);
+
+    await click(sendButton(), "등록 단추");
+    await pickCompose("tax");
+    await settle(0);
+    expect(composerTextarea().value).toBe("경정청구 글");
+
+    await act(async () => {
+      rejectSend(new Error("저장 실패"));
+    });
+    await settle(600);
+
+    expect(composerTextarea().value).toBe("경정청구 글");
+    expect(storedText(`${REOPEN_DRAFT_ID}:tax`)).toBe("경정청구 글");
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBe("실패할 정부지원금 글");
+    errorSpy.mockRestore();
+  });
+
+  it("전송 중 기록할 곳이 없어졌다가(보기 전용) 성공 뒤 돌아오면 방금 저장한 글이 작성칸·보관함에 남지 않는다", async () => {
+    const tax = makeSource("tax", [TAX_ONLY], { writable: false });
+    const gov = { ...makeSource("gov", []), createsOnFirstWrite: true };
+    const sendGate = deferred<UnifiedComment[]>();
+    gov.create.mockImplementationOnce(() => sendGate.promise);
+    await render([tax, gov], { draftId: REOPEN_DRAFT_ID, contextDomain: "gov" });
+
+    await click(filterButton("gov"), "정부지원금 단추");
+    await typeInto(composerTextarea(), "첫 정부지원금 메모");
+    await settle(600);
+
+    await click(sendButton(), "등록 단추");
+    await click(filterButton("all"), "전체 단추");
+    expect(q("textarea")).toBeNull();
+
+    await act(async () => {
+      sendGate.resolve([mk("g-first", "첫 정부지원금 메모", 5)]);
+    });
+    await settle(600);
+
+    await click(filterButton("gov"), "정부지원금 단추");
+    await settle(600);
+
+    expect(composerTextarea().value).toBe("");
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBeNull();
+  });
+
+  it("전송 중 기록할 곳이 없어진 사이 저장이 실패하면 다시 그 분야로 돌아왔을 때 실패한 글이 되살아난다", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const tax = makeSource("tax", [TAX_ONLY], { writable: false });
+    const gov = { ...makeSource("gov", []), createsOnFirstWrite: true };
+    let rejectSend!: (err: Error) => void;
+    gov.create.mockImplementationOnce(
+      () =>
+        new Promise<UnifiedComment[]>((_, reject) => {
+          rejectSend = reject;
+        }),
+    );
+    await render([tax, gov], { draftId: REOPEN_DRAFT_ID, contextDomain: "gov" });
+
+    await click(filterButton("gov"), "정부지원금 단추");
+    await typeInto(composerTextarea(), "실패한 첫 정부지원금 메모");
+    await settle(600);
+
+    await click(sendButton(), "등록 단추");
+    await click(filterButton("all"), "전체 단추");
+    expect(q("textarea")).toBeNull();
+
+    await act(async () => {
+      rejectSend(new Error("저장 실패"));
+    });
+    await settle(600);
+
+    await click(filterButton("gov"), "정부지원금 단추");
+    await settle(600);
+
+    expect(composerTextarea().value).toBe("실패한 첫 정부지원금 메모");
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBe("실패한 첫 정부지원금 메모");
+    errorSpy.mockRestore();
+  });
+
+  it("전송 중 다른 분야로 바꾼 뒤 보기 전용을 거쳤다 돌아와도 다른 분야의 치던 글이 지워지지 않는다", async () => {
+    stashDraft(`${REOPEN_DRAFT_ID}:tax`, "경정청구 초안");
+    const tax = { ...makeSource("tax", []), createsOnFirstWrite: true };
+    const gov = { ...makeSource("gov", []), createsOnFirstWrite: true };
+    const sendGate = deferred<UnifiedComment[]>();
+    gov.create.mockImplementationOnce(() => sendGate.promise);
+    await render([tax, gov], { draftId: REOPEN_DRAFT_ID, contextDomain: "gov" });
+
+    await click(filterButton("gov"), "정부지원금 단추");
+    await typeInto(composerTextarea(), "정부지원금 전송 글");
+    await settle(600);
+
+    await click(sendButton(), "등록 단추");
+    await click(filterButton("tax"), "경정청구 단추");
+    await settle(0);
+    expect(composerTextarea().value).toBe("경정청구 초안");
+
+    await click(filterButton("all"), "전체 단추");
+    expect(q("textarea")).toBeNull();
+
+    await act(async () => {
+      sendGate.resolve([mk("g-first", "정부지원금 전송 글", 5)]);
+    });
+    await settle(600);
+
+    await click(filterButton("tax"), "경정청구 단추");
+    await settle(600);
+
+    expect(composerTextarea().value).toBe("경정청구 초안");
+    expect(storedText(`${REOPEN_DRAFT_ID}:tax`)).toBe("경정청구 초안");
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBeNull();
+  });
+
+  it("창을 닫지 않고 업체(draftId·sources)만 바뀌면 옛 업체 목록이 아니라 새 업체 첫 읽기가 끝난 뒤 대조한다", async () => {
+    const sameText = "공통 문구";
+    stashDraft("company-b:gov", sameText);
+    const aTax = makeSource("tax", [TAX_ONLY]);
+    // A 업체 서버에는 B 업체가 쓰던 글과 우연히 같은 문구가 이미 있다.
+    const aGov = makeSource("gov", [GOV_ONLY, mk("a-dup", sameText, 5)]);
+    await render([aTax, aGov], { draftId: "company-a", contextDomain: "gov" });
+    await settle(0);
+
+    // B 업체로 전환 — B 업체의 첫 읽기는 아직 끝나지 않았고, B 서버에는 그 글이 없다.
+    const bTaxGate = deferred<HistoryFetchResult>();
+    const bGovGate = deferred<HistoryFetchResult>();
+    const bTax = makeSource("tax", [TAX_ONLY], { seed: [TAX_ONLY] });
+    const bGov = makeSource("gov", [GOV_ONLY]);
+    bTax.fetch.mockImplementationOnce(() => bTaxGate.promise);
+    bGov.fetch.mockImplementationOnce(() => bGovGate.promise);
+
+    await rerender({ sources: [bTax, bGov], draftId: "company-b" });
+    await settle(0);
+
+    // 새 업체 첫 읽기 전: 옛 업체(A) 목록으로 지워지지 않고 대조 대기(잠금) 상태여야 한다.
+    expect(composerTextarea().readOnly).toBe(true);
+    expect(storedText("company-b:gov")).toBe(sameText);
+
+    await act(async () => {
+      bTaxGate.resolve({ comments: [TAX_ONLY] });
+      bGovGate.resolve({ comments: [GOV_ONLY] });
+    });
+    await settle(0);
+
+    // B 업체 서버에는 없으므로 정상적으로 되살아난다.
+    expect(composerTextarea().readOnly).toBe(false);
+    expect(composerTextarea().value).toBe(sameText);
+    expect(storedText("company-b:gov")).toBe(sameText);
+  });
+
   // ── 일부 분야 읽기만 실패했을 때 못 읽은 분야의 담아 둔 글을 되살려 두 번 올리지 않는다 ──
   it("다시 열 때 기록할 분야(정부지원금) 읽기만 실패하면 이미 올라간 쓰다 만 글을 되살리지 않고, 다음 읽기에서 확인되면 지운다", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -1680,7 +1900,6 @@ describe("UnifiedHistoryTab — 떠날 때 보내기·카톡 보고", () => {
     expect(composerTextarea().value).toBe("");
     errorSpy.mockRestore();
   });
-
   it("buildKakaoReport 를 주면 카톡 보고 단추가 합친 항목(분야 정보 포함)으로 부른다", async () => {
     const set = makeSet();
     const buildKakaoReport = vi.fn<BuildKakaoReport>(async () => "대표님께 보낼 글");
