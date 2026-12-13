@@ -469,7 +469,14 @@ export function UnifiedHistoryTab({
 
   const total = base === null ? 0 : base.length;
   // 씨앗도 읽은 결과도 아직 없으면(base 가 null) 건수를 모르는 것이다 — 「0」 으로 보이거나 0건처럼 흐려지지 않게 한다.
-  const countsKnown = base !== null;
+  // 첫 읽기가 끝나기 전에 한 분야에 글을 먼저 올리거나 일부 분야만 읽히면 uState.loaded 에 그 분야만 들어 있다.
+  // 아직 안 읽힌 분야가 잠깐 「0(흐림)」으로 보이지 않도록, 연결부 상태가 생긴 뒤에는 읽힌 분야(loaded)만 건수를 아는 것으로 본다.
+  const loadedKeys = useMemo(
+    () => (uState !== null && uState.loaded.length > 0 ? new Set(uState.loaded) : null),
+    [uState],
+  );
+  const totalCountKnown =
+    loadedKeys !== null ? sources.every((source) => loadedKeys.has(source.key)) : base !== null;
 
   return (
     <div className="relative flex h-full min-h-0 flex-col" data-unified-history-tab="">
@@ -491,9 +498,9 @@ export function UnifiedHistoryTab({
           <span
             className={
               (activeFilter === ALL_DOMAIN_FILTER ? "tabular-nums text-wedly-accent-ink" : "tabular-nums text-wedly-muted") +
-              (countsKnown ? "" : " invisible")
+              (totalCountKnown ? "" : " invisible")
             }
-            data-count-pending={countsKnown ? undefined : ""}
+            data-count-pending={totalCountKnown ? undefined : ""}
           >
             {total}
           </span>
@@ -501,6 +508,7 @@ export function UnifiedHistoryTab({
         {sources.map((source, index) => {
           const pressed = activeFilter === source.key;
           const count = counts[source.key];
+          const countKnown = loadedKeys !== null ? loadedKeys.has(source.key) : base !== null;
           return (
             <button
               key={source.key}
@@ -511,7 +519,7 @@ export function UnifiedHistoryTab({
               className={
                 FILTER_BUTTON_BASE +
                 (pressed ? FILTER_BUTTON_PRESSED : FILTER_BUTTON_IDLE) +
-                (countsKnown && count === 0 ? " opacity-60" : "")
+                (countKnown && count === 0 ? " opacity-60" : "")
               }
             >
               <Dot colorClass={dotClassOf(sources, index)} />
@@ -519,9 +527,9 @@ export function UnifiedHistoryTab({
               <span
                 className={
                   (pressed ? "tabular-nums text-wedly-accent-ink" : "tabular-nums text-wedly-muted") +
-                  (countsKnown ? "" : " invisible")
+                  (countKnown ? "" : " invisible")
                 }
-                data-count-pending={countsKnown ? undefined : ""}
+                data-count-pending={countKnown ? undefined : ""}
               >
                 {count}
               </span>
