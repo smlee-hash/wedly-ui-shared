@@ -671,6 +671,26 @@ describe("createUnifiedHistoryAdapter", () => {
     // erp 에만 있는 글(ERP_ONLY)도 대조용 글에 들어 있다.
     expect(filtered.draftCheckTexts).toEqual([SHARED.text, ERP_ONLY.text, HIVE_ONLY.text]);
   });
+
+  it("22 draftCheckPendingScopes: 아직 한 번도 못 읽은 실패 분야만 담고, 다음 읽기에 성공하면 빠진다 — 이미 읽은 분야의 재조회 실패는 담지 않는다", async () => {
+    const erp = fakeDomain("erp", { poll: true });
+    const hive = fakeDomain("hive");
+    const { adapter } = build([erp, hive]);
+
+    // 1차 읽기: erp 성공, hive 실패 → hive 만 아직 못 읽은 분야
+    const firstRead = adapter.fetch();
+    erp.reads[0].resolve({ comments: [ERP_ONLY] });
+    hive.reads[0].reject(new Error("하이브 읽기 실패"));
+    const first = await firstRead;
+    expect(first.draftCheckPendingScopes).toEqual(["hive"]);
+
+    // 2차 읽기: hive 성공, erp 재조회 실패 → 둘 다 한 번은 읽혔으므로 미확인 분야 없음
+    const secondRead = adapter.fetch();
+    erp.reads[1].reject(new Error("ERP 재조회 실패"));
+    hive.reads[1].resolve({ comments: [HIVE_ONLY] });
+    const second = await secondRead;
+    expect(second.draftCheckPendingScopes).toBeUndefined();
+  });
 });
 
 describe("createUnifiedHistoryAdapter — onModified(고친 뒤 알림)", () => {
