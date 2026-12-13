@@ -338,15 +338,42 @@ export function HistoryPanel({
   // 서버 읽기가 성공할 때마다 1씩 늘어난다(0 이면 아직 읽기 전) — 담아 둔 글 되살리기는 실제 서버 읽기를 기다리고,
   // 일부 분야 읽기 실패 뒤 다음 읽기에서 그 분야가 마침내 읽혔을 때도 다시 대조한다. 저장 응답(applySavedList)은 올리지 않는다.
   const [readVersion, setReadVersion] = useState(0);
-  // 창을 닫지 않고 업체(draftId)만 바뀔 때 옛 업체의 읽기 완료 표시(readVersion)를 렌더 중에 바로 비운다(파생 상태).
+  // ★담아 둔 글이 있으면 ① 의 대조가 끝날 때까지 작성칸을 잠근다(2026-12-07 리뷰). 씨앗 패널은 목록이 다 보여
+  //  작성칸이 빈 채 열린 것처럼 보이는데, 그 사이 치면 ② 가 담아 둔 글을 덮어 쓰다 만 글을 잃는다.
+  //  서버 그리기와 첫 그림을 맞추려고 처음엔 false 로 두고 그리기 직전(layout effect)에 잠근다.
+  const [draftChecking, setDraftChecking] = useState(false);
+  // 일부 분야 읽기 실패로 지금 기록할 분야의 담아 둔 글 대조가 보류됐나 —
+  // 주기 읽기가 없는 소비자도 왜 잠겼는지 보고 다시 불러올 수 있게 한다.
+  const [draftCheckDeferred, setDraftCheckDeferred] = useState(false);
+  // 창을 닫지 않고 업체(draftId·pageId, 또는 새 adapter 와 함께 draftId 첫 배정/비움)가 바뀔 때
+  // 옛 업체의 목록·메모·로딩·오류·읽기 완료 표시를 렌더 중에 바로 비운다(파생 상태).
   const [seenDraftId, setSeenDraftId] = useState<string | undefined>(draftId);
+  const [seenPageId, setSeenPageId] = useState<string | undefined>(pageId);
+  const [seenAdapter, setSeenAdapter] = useState<HistoryAdapter>(adapter);
   const [companySwitchSeq, setCompanySwitchSeq] = useState(0);
-  if (draftId && seenDraftId && draftId !== seenDraftId) {
+  const draftIdSwitched = Boolean(draftId && seenDraftId && draftId !== seenDraftId);
+  const pageIdSwitched = Boolean(pageId && seenPageId && pageId !== seenPageId);
+  const draftAssignedWithNewAdapter = Boolean(draftId && !seenDraftId && adapter !== seenAdapter);
+  const draftClearedWithNewAdapter = Boolean(!draftId && seenDraftId && adapter !== seenAdapter);
+  if (draftIdSwitched || pageIdSwitched || draftAssignedWithNewAdapter || draftClearedWithNewAdapter) {
     setSeenDraftId(draftId);
+    setSeenPageId(pageId);
+    setSeenAdapter(adapter);
+    setComments(seedComments ?? []);
+    setLatestMemo("");
+    setMemoCount(0);
+    setLoading(!seedComments);
+    setSelfLoadError(null);
+    setEverLoaded(false);
     setReadVersion(0);
+    setDraftCheckDeferred(false);
+    setEditingCommentId(null);
+    setEditDraft("");
     setCompanySwitchSeq((n) => n + 1);
-  } else if (draftId && !seenDraftId) {
-    setSeenDraftId(draftId);
+  } else {
+    if (draftId && !seenDraftId) setSeenDraftId(draftId);
+    if (pageId && !seenPageId) setSeenPageId(pageId);
+    if (adapter !== seenAdapter) setSeenAdapter(adapter);
   }
   // 업체(draftId)가 바뀔 때마다 올리는 번호 — 이전 업체에서 출발한 늦은 저장 응답을 버리는 데 쓴다.
   const readEpochRef = useRef(0);
@@ -356,6 +383,8 @@ export function HistoryPanel({
   const writeSeqRef = useRef(0);
   // 현재 살아 있는 최신 읽기 번호 — 더 새 읽기가 출발하거나 언마운트·어댑터 교체가 일어나면 옛 읽기는 상태와 재읽기를 건드리지 않는다.
   const fetchSeqRef = useRef(0);
+  // 지금 진행 중인 읽기의 번호(없으면 0) — 자동 새로고침 주기보다 응답이 오래 걸려도 진행 중 읽기를 겹쳐 버리지 않는다.
+  const inFlightFetchSeqRef = useRef(0);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -382,6 +411,10 @@ export function HistoryPanel({
     () => (seedComments ? seedComments.map((c) => `${c.id} ${c.text}`).join("") : ""),
     [seedComments],
   );
+  const seedSigRef = useRef(seedSig);
+  useLayoutEffect(() => {
+    seedSigRef.current = seedSig;
+  }, [seedSig]);
   const lastSeedSigRef = useRef(seedSig);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const editTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -596,8 +629,16 @@ export function HistoryPanel({
   }, [pageId, doAlert]);
 
   // R4: adapter.fetch instead of raw fetch
-  const fetchComments = useCallback(async () => {
+  const fetchComments = useCallback(async (opts?: { fromPoll?: boolean }) => {
+    if (
+      opts?.fromPoll &&
+      inFlightFetchSeqRef.current !== 0 &&
+      inFlightFetchSeqRef.current === fetchSeqRef.current
+    ) {
+      return;
+    }
     const seq = ++fetchSeqRef.current;
+    inFlightFetchSeqRef.current = seq;
     try {
       while (true) {
         // 읽기가 출발한 뒤 등록·수정·삭제가 끝났으면 이 읽기 결과는 그보다 옛것이다 — 방금 쓴 글을 지우지 않게 버리고,
@@ -637,16 +678,19 @@ export function HistoryPanel({
         }
       }
     } finally {
+      if (inFlightFetchSeqRef.current === seq) inFlightFetchSeqRef.current = 0;
       if (fetchSeqRef.current === seq) setLoading(false);
     }
   }, [adapter, onCountChange]);
 
   useEffect(() => {
     void companySwitchSeq;
-    fetchComments();
+    void fetchComments();
     // R5: gate polling on pollingIntervalMs > 0 and use prop value
     if (pollingIntervalMs > 0) {
-      const intervalId = setInterval(fetchComments, pollingIntervalMs);
+      const intervalId = setInterval(() => {
+        void fetchComments({ fromPoll: true });
+      }, pollingIntervalMs);
       return () => {
         fetchSeqRef.current += 1;
         clearInterval(intervalId);
@@ -658,7 +702,10 @@ export function HistoryPanel({
   }, [fetchComments, pollingIntervalMs, companySwitchSeq]);
 
   useEffect(() => {
-    if (!seedComments) return;
+    if (!seedComments) {
+      lastSeedSigRef.current = "";
+      return;
+    }
     if (lastSeedSigRef.current === seedSig) return;
     lastSeedSigRef.current = seedSig;
     setComments(seedComments);
@@ -680,60 +727,66 @@ export function HistoryPanel({
   const lastKeyRef = useRef<{ id: string; key: string } | null>(null);
   /** 떠날 때 보내기를 이미 걸었나 — 브라우저가 떠남 신호를 두 번 줘도 한 번만 보낸다. */
   const sentOnLeaveRef = useRef(false);
-  // ★담아 둔 글이 있으면 ① 의 대조가 끝날 때까지 작성칸을 잠근다(2026-12-07 리뷰). 씨앗 패널은 목록이 다 보여
-  //  작성칸이 빈 채 열린 것처럼 보이는데, 그 사이 치면 ② 가 담아 둔 글을 덮어 쓰다 만 글을 잃는다.
-  //  서버 그리기와 첫 그림을 맞추려고 처음엔 false 로 두고 그리기 직전(layout effect)에 잠근다.
-  const [draftChecking, setDraftChecking] = useState(false);
+  const lastSwitchSeqRef = useRef(0);
   // ★열쇠가 바뀔 때(2026-12-11 리뷰) — 전에는 되살리기가 마운트마다 한 번뿐이라, 칸을 바꾸면 새 열쇠에 담아 둔 글이
   //  되살아나지 않고 400ms 뒤 빈 값으로 지워졌고, 대조 전 옛 열쇠의 글을 부모가 지우기도 했다.
   //  같은 이름표에서 칸만 바뀌고 새 열쇠가 비어 있으면 치던 글을 새 열쇠로 옮긴다(쓰던 글의 기록할 곳을 바꾼 것).
   //  그 밖에는 치던 글을 옛 열쇠에 남기고 작성칸을 비운 뒤 ① 이 새 열쇠의 글을 대조해 되살린다 — 어느 글도 버리지 않는다.
   useLayoutEffect(() => {
-    const last = lastKeyRef.current;
-    const text = draftRef.current;
-    if (!draftId || draftKey === undefined) {
-      // 쓸 곳이 없어졌다(읽기 전용 등) — 치던 글은 마지막 열쇠에 담아 둔다.
-      // 단, 보내던 중이던 열쇠면 성공 뒤 돌아왔을 때 이미 저장된 글이 작성칸에 남아 두 번 등록되지 않게
-      // 지금 작성칸을 비우고 되살리기 표시도 비운다(실패면 catch 가 담아 둔 글이 돌아올 때 되살아난다).
-      if (last && text.trim()) writeDraft(last.key, text);
-      if (last && last.key === sendingKeyRef.current) {
-        if (text) setDraft("");
-        restoredKeyRef.current = undefined;
-      }
-      setDraftChecking(false);
-      return;
-    }
-    lastKeyRef.current = { id: draftId, key: draftKey };
-    if (last === null || last.key === draftKey) {
-      const existing = readDraft(draftKey);
-      const existingLive = existing !== null && !isDraftExpired(existing, Date.now());
-      if (existing !== null && !existingLive) clearDraft(draftKey);
-      if (restoredKeyRef.current !== draftKey && existingLive) setDraftChecking(true);
-      return;
-    }
-    // 업체(draftId)가 바뀌었으면 옛 업체의 마지막 읽기 글과 진행 중 읽기를 버리고 새 첫 읽기를 기다린다.
-    if (last.id !== draftId) {
+    const switched = companySwitchSeq !== lastSwitchSeqRef.current;
+    if (switched) {
+      lastSwitchSeqRef.current = companySwitchSeq;
       readEpochRef.current += 1;
       fetchSeqRef.current += 1;
       lastReadTextsRef.current = [];
       lastReadTextsByScopeRef.current = null;
       lastReadAdapterRef.current = null;
+      lastSeedSigRef.current = seedSigRef.current;
+      focusedRef.current = false;
+    }
+    const last = lastKeyRef.current;
+    const text = draftRef.current;
+    if (!draftId || draftKey === undefined) {
+      // 쓸 곳이 없어졌다(읽기 전용 등) — 치던 글은 마지막 열쇠에 담아 둔다.
+      // 단, 보내던 중이던 열쇠거나 업체가 바뀐 경우엔 작성칸과 대조 표시를 비워 다른 업체·다음 열기로 새지 않게 한다.
+      if (last && text.trim()) writeDraft(last.key, text);
+      if (switched || (last && last.key === sendingKeyRef.current)) {
+        if (text) setDraft("");
+        restoredKeyRef.current = undefined;
+      }
+      if (switched) lastKeyRef.current = null;
+      setDraftChecking(false);
+      setDraftCheckDeferred(false);
+      return;
+    }
+    lastKeyRef.current = { id: draftId, key: draftKey };
+    if (!switched && (last === null || last.key === draftKey)) {
+      const existing = readDraft(draftKey);
+      const existingLive = existing !== null && !isDraftExpired(existing, Date.now());
+      if (existing !== null && !existingLive) clearDraft(draftKey);
+      if (restoredKeyRef.current !== draftKey && existingLive) {
+        setDraftChecking(true);
+        setDraftCheckDeferred(false);
+      }
+      return;
     }
     const incoming = readDraft(draftKey);
     const incomingLive = incoming !== null && !isDraftExpired(incoming, Date.now());
     if (incoming !== null && !incomingLive) clearDraft(draftKey);
-    if (last.id === draftId && last.key !== sendingKeyRef.current && text.trim() && !incomingLive) {
+    if (!switched && last !== null && last.id === draftId && last.key !== sendingKeyRef.current && text.trim() && !incomingLive) {
       writeDraft(draftKey, text);
       clearDraft(last.key);
       restoredKeyRef.current = draftKey;
       setDraftChecking(false);
+      setDraftCheckDeferred(false);
       return;
     }
-    if (text.trim()) writeDraft(last.key, text);
+    if (last && text.trim()) writeDraft(last.key, text);
     if (text) setDraft("");
     restoredKeyRef.current = undefined;
     setDraftChecking(incomingLive);
-  }, [draftId, draftKey]);
+    setDraftCheckDeferred(false);
+  }, [draftId, draftKey, companySwitchSeq]);
 
   // ① 다시 열었을 때(또는 열쇠가 바뀌었을 때): 담아 둔 글이 서버에 없으면 입력칸에 되살린다.
   useEffect(() => {
@@ -746,12 +799,14 @@ export function HistoryPanel({
     if (!saved) {
       restoredKeyRef.current = draftKey;
       setDraftChecking(false);
+      setDraftCheckDeferred(false);
       return;
     }
     if (isDraftExpired(saved, Date.now())) {
       clearDraft(draftKey);
       restoredKeyRef.current = draftKey;
       setDraftChecking(false);
+      setDraftCheckDeferred(false);
       return;
     }
     if (readVersion === 0 || lastReadAdapterRef.current !== adapter) return;
@@ -763,13 +818,17 @@ export function HistoryPanel({
     if (draftScope && byScope !== null) {
       // 통합 히스토리에서 지금 기록할 분야 읽기가 아직 성공하지 않았으면 대조를 미룬다 —
       // 다른 분야 목록만 보고 「서버에 없다」로 잘못 판단해 이미 올라간 글을 되살리지 않게.
-      if (!Object.prototype.hasOwnProperty.call(byScope, draftScope)) return;
+      if (!Object.prototype.hasOwnProperty.call(byScope, draftScope)) {
+        setDraftCheckDeferred(true);
+        return;
+      }
       checkTexts = byScope[draftScope];
     } else {
       checkTexts = lastReadTextsRef.current;
     }
     restoredKeyRef.current = draftKey;
     setDraftChecking(false);
+    setDraftCheckDeferred(false);
     // 화면 목록(comments)은 분야 단추로 걸러졌을 수 있다 — 서버에서 읽은 글 전부(또는 해당 분야 글)와 대조한다.
     if (!shouldRestoreDraft(saved.text, checkTexts)) {
       clearDraft(draftKey); // 떠날 때 보낸 것이 실제로 들어갔다 — 담아 둔 것을 버린다
@@ -861,9 +920,10 @@ export function HistoryPanel({
   /** 목록이 같은 배열이어도 맨 아래로 내리는 효과를 다시 돌리는 신호(저장 뒤 같은 배열이 돌아오는 연결용). */
   const [scrollTick, setScrollTick] = useState(0);
   useEffect(() => {
+    void companySwitchSeq;
     forceScrollRef.current = true; // 다른 사업장 = 처음 여는 것과 같다(이 효과가 아래 효과보다 먼저 선언돼야 한다)
     stuckRef.current = true;
-  }, [pageId]);
+  }, [pageId, companySwitchSeq]);
   useEffect(() => {
     const el = listRef.current;
     if (loading || !el) return; // 불러오는 중에는 내리라는 요청(force)을 그대로 둔다
@@ -970,7 +1030,7 @@ export function HistoryPanel({
       if (!composed) return;
       // 이미지가 붙었으면 입력칸도 합친 본문으로 맞춰 둔다 — 실패해도 이미지 줄이 남게.
       if (imageUrls.length > 0) {
-        if (draftKeyRef.current === sendKey) setDraft(composed);
+        if (mountedRef.current && draftKeyRef.current === sendKey) setDraft(composed);
         else if (sendKey) writeDraft(sendKey, composed);
       }
 
@@ -988,13 +1048,13 @@ export function HistoryPanel({
       }
       // 전송 시작 때 잡아 둔 열쇠만 비우고, 그사이 「기록할 곳」·업체가 바뀌었으면 새 작성칸은 건드리지 않는다.
       if (sendKey) clearDraft(sendKey);
-      if (readEpochRef.current === sendEpoch) {
+      if (mountedRef.current && readEpochRef.current === sendEpoch) {
         forceScrollRef.current = true; // 내가 방금 쓴 기록은 위치와 상관없이 보여 준다
         applySavedList(updated);
         setScrollTick((t) => t + 1); // 돌아온 목록이 이미 화면의 그 배열이어도 맨 아래로 내리는 효과를 다시 돌린다
         onCountChange?.(updated.length);
       }
-      if (draftKeyRef.current === sendKey) {
+      if (mountedRef.current && draftKeyRef.current === sendKey) {
         setDraft("");
         textareaRef.current?.focus();
       }
@@ -1010,7 +1070,7 @@ export function HistoryPanel({
       // ★전에는 기록만 남기고 사용자에게 아무 안내가 없었다 — 저장된 줄 알고 창을 닫았다.
       console.error("Failed to send comment:", err);
       if (composed) {
-        if (draftKeyRef.current === sendKey) setDraft(composed);
+        if (mountedRef.current && draftKeyRef.current === sendKey) setDraft(composed);
         else if (sendKey) writeDraft(sendKey, composed);
       }
       doAlert(saveFailureMessage(err, "히스토리"), { title: "저장 실패" });
@@ -1582,6 +1642,33 @@ export function HistoryPanel({
         {composerTop !== null && composerTop !== undefined && (
           <div className="mb-2" data-history-composer-top="">{composerTop}</div>
         )}
+        {draftChecking && draftCheckDeferred && !shownLoadError && (
+          <div
+            role="status"
+            data-history-draft-deferred=""
+            className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-wedly-bd-red bg-wedly-bg-red px-2.5 py-2 text-[12px] text-wedly-red-ink"
+          >
+            <span className="break-keep leading-relaxed">
+              이 분야 기록을 불러오지 못해 쓰다 만 글을 확인하지 못했습니다. 다시 불러온 뒤 입력할 수 있습니다.
+            </span>
+            <button
+              type="button"
+              data-history-draft-retry=""
+              onClick={() => {
+                setDraftCheckDeferred(false);
+                if (onRetryLoad) {
+                  onRetryLoad();
+                  return;
+                }
+                void fetchComments();
+              }}
+              className="flex flex-shrink-0 items-center gap-1 rounded-lg border border-wedly-bd bg-white px-2.5 py-1 text-[12px] font-semibold text-wedly-t1 hover:bg-wedly-bg-gray"
+            >
+              <RotateCw className="h-3.5 w-3.5" />
+              다시 시도
+            </button>
+          </div>
+        )}
         {/* R9: image preview strip — only when enableImagePaste and images present */}
         {enableImagePaste && pastedImages.length > 0 && (
           <div className="flex flex-wrap gap-2 mb-2">
@@ -1623,9 +1710,15 @@ export function HistoryPanel({
             // R9: placeholder appends image hint when enableImagePaste
             // 앱이 안내문을 주면 그 글이 먼저다
             // 대조 중에는 왜 못 치는지 알리는 안내를 먼저 보여 준다.
-            placeholder={draftChecking ? "쓰다 만 글을 확인하는 중입니다…" : composerPlaceholder ?? (enableImagePaste
-              ? "히스토리를 입력하세요... (Enter로 등록) · 이미지 Ctrl+V로 붙여넣기"
-              : "히스토리를 입력하세요... (Enter로 등록)")}
+            placeholder={
+              draftChecking
+                ? draftCheckDeferred
+                  ? "이 분야 기록을 불러오지 못해 쓰다 만 글을 확인하지 못했습니다."
+                  : "쓰다 만 글을 확인하는 중입니다…"
+                : composerPlaceholder ?? (enableImagePaste
+                  ? "히스토리를 입력하세요... (Enter로 등록) · 이미지 Ctrl+V로 붙여넣기"
+                  : "히스토리를 입력하세요... (Enter로 등록)")
+            }
             rows={2}
             className="flex-1 px-3 py-2 text-[16px] sm:text-[13px] border border-wedly-bd rounded-lg resize-none outline-none focus:ring-2 focus:ring-wedly-accent/20 focus:border-wedly-accent min-h-[96px] max-h-[min(320px,35vh)] leading-relaxed overflow-y-auto"
           />

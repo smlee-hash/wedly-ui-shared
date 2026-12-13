@@ -697,6 +697,29 @@ describe("createUnifiedHistoryAdapter", () => {
       hive: [HIVE_ONLY.text, SHARED.text],
     });
   });
+
+  it("poll 이 아닌 분야의 첫 읽기가 실패한 뒤 글 등록으로 목록을 알게 되면 failed 집합에서 빠진다", async () => {
+    const erp = fakeDomain("erp");
+    const hive = fakeDomain("hive");
+    const { adapter, view, changes } = build([erp, hive]);
+    view.compose = "hive";
+
+    const first = adapter.fetch();
+    erp.reads[0].resolve({ comments: [ERP_ONLY] });
+    hive.reads[0].reject(new Error("하이브 첫 읽기 실패"));
+    await first;
+
+    expect(adapter.state().failed).toEqual(["hive"]);
+    expect(adapter.state().loaded).toEqual(["erp"]);
+
+    const creating = adapter.create({ text: "새 글" });
+    hive.creates[0].resolve([HIVE_ONLY, NEWER]);
+    await creating;
+
+    expect(adapter.state().failed).toEqual([]);
+    expect(adapter.state().loaded).toEqual(["erp", "hive"]);
+    expect(changes[changes.length - 1]?.failed).toEqual([]);
+  });
 });
 
 describe("createUnifiedHistoryAdapter — onModified(고친 뒤 알림)", () => {
