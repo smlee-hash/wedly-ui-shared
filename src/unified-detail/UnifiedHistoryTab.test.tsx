@@ -987,14 +987,21 @@ describe("UnifiedHistoryTab — 읽기가 끝나기 전·첫 읽기가 모두 �
     errorSpy.mockRestore();
   });
 
-  it("seed 가 없는 분야만 있고 첫 읽기가 모두 실패하면 목록은 비고 단추 숫자는 0이다", async () => {
+  it("seed 가 없는 분야만 있고 첫 읽기가 모두 실패하면 목록은 비고 단추 건수는 가려진 채 흐려지지 않는다", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const tax = makeSource("tax", []);
     tax.fetch.mockRejectedValue(new Error("읽기 실패"));
     await render([tax]);
 
     expect(items()).toHaveLength(0);
-    expect(filterButtons().map(countOf)).toEqual(["0", "0"]);
+    const buttons = filterButtons();
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) {
+      const numberSpan = must(button.lastElementChild, "숫자 칸");
+      expect(numberSpan.classList.contains("invisible")).toBe(true);
+      expect(numberSpan.hasAttribute("data-count-pending")).toBe(true);
+      expect(button.className).not.toContain("opacity-60");
+    }
     errorSpy.mockRestore();
   });
 
@@ -1596,6 +1603,82 @@ describe("UnifiedHistoryTab — 떠날 때 보내기·카톡 보고", () => {
     expect(composerTextarea().value).toBe("B 업체 글");
     expect(storedText("company-a:gov")).toBe("A 업체 글");
     expect(storedText("company-b:gov")).toBe("B 업체 글");
+  });
+
+  // ── 일부 분야 읽기만 실패했을 때 못 읽은 분야의 담아 둔 글을 되살려 두 번 올리지 않는다 ──
+  it("다시 열 때 기록할 분야(정부지원금) 읽기만 실패하면 이미 올라간 쓰다 만 글을 되살리지 않고, 다음 읽기에서 확인되면 지운다", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const alreadySent = mk("c-already", REOPEN_TEXT, 5);
+    stashDraft(`${REOPEN_DRAFT_ID}:gov`, REOPEN_TEXT);
+    const tax = makeSource("tax", [TAX_ONLY]);
+    const gov = makeSource("gov", [GOV_ONLY, alreadySent]);
+    gov.fetch.mockRejectedValueOnce(new Error("정부지원금 일시 오류"));
+
+    await render([tax, gov], { draftId: REOPEN_DRAFT_ID, contextDomain: "gov", pollingIntervalMs: 5000 });
+    await settle(600);
+
+    // 경정청구는 읽혔지만 정부지원금은 못 읽었다 — 정부지원금에 이미 올라간 글을 되살리지 않고 작성칸을 잠근 채 둔다.
+    expect(shownTexts()).toEqual([TAX_ONLY.text]);
+    expect(composerTextarea().value).toBe("");
+    expect(composerTextarea().readOnly).toBe(true);
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBe(REOPEN_TEXT);
+
+    // 다음 주기 읽기에 정부지원금이 성공하면 서버 목록에 같은 글이 있으므로 담아 둔 글을 지우고 잠금을 푼다.
+    await settle(5000);
+    expect(shownTexts()).toContain(REOPEN_TEXT);
+    expect(composerTextarea().value).toBe("");
+    expect(composerTextarea().readOnly).toBe(false);
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBeNull();
+    errorSpy.mockRestore();
+  });
+
+  it("기록할 분야 읽기만 실패했다가 다음 읽기에서 서버에 없는 것으로 확인되면 그때 작성칸에 되살린다", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    stashDraft(`${REOPEN_DRAFT_ID}:gov`, REOPEN_TEXT);
+    const tax = makeSource("tax", [TAX_ONLY]);
+    const gov = makeSource("gov", [GOV_ONLY]);
+    gov.fetch.mockRejectedValueOnce(new Error("정부지원금 일시 오류"));
+
+    await render([tax, gov], { draftId: REOPEN_DRAFT_ID, contextDomain: "gov", pollingIntervalMs: 5000 });
+    await settle(600);
+    expect(composerTextarea().value).toBe("");
+    expect(composerTextarea().readOnly).toBe(true);
+
+    // 읽은 분야(경정청구)로 기록할 곳을 바꾸면 그 분야는 잠기지 않고 쓸 수 있으며, 못 읽은 정부지원금 글은 남는다.
+    await pickCompose("tax");
+    await settle(600);
+    expect(composerTextarea().readOnly).toBe(false);
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBe(REOPEN_TEXT);
+
+    // 다시 정부지원금으로 돌아와 다음 읽기가 성공하면 서버에 없으니 되살리고 잠금을 푼다.
+    await pickCompose("gov");
+    await settle(5000);
+    expect(composerTextarea().value).toBe(REOPEN_TEXT);
+    expect(composerTextarea().readOnly).toBe(false);
+    errorSpy.mockRestore();
+  });
+
+  it("기록할 분야 읽기만 실패했지만 그 분야에 담아 둔 글이 없으면 작성칸이 잠기지 않고 입력·지우기가 정상 동작한다", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const tax = makeSource("tax", [TAX_ONLY]);
+    const gov = makeSource("gov", [GOV_ONLY]);
+    gov.fetch.mockRejectedValueOnce(new Error("정부지원금 일시 오류"));
+
+    await render([tax, gov], { draftId: REOPEN_DRAFT_ID, contextDomain: "gov", pollingIntervalMs: 5000 });
+    await settle(600);
+    expect(composerTextarea().readOnly).toBe(false);
+
+    // 새로 쳤다가 전부 지운 뒤 정부지원금 읽기가 성공해도 지운 글이 되살아나지 않는다.
+    await typeInto(composerTextarea(), "임시 입력");
+    await settle(600);
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBe("임시 입력");
+    await typeInto(composerTextarea(), "");
+    await settle(600);
+    expect(storedText(`${REOPEN_DRAFT_ID}:gov`)).toBeNull();
+
+    await settle(5000);
+    expect(composerTextarea().value).toBe("");
+    errorSpy.mockRestore();
   });
 
   it("buildKakaoReport 를 주면 카톡 보고 단추가 합친 항목(분야 정보 포함)으로 부른다", async () => {
