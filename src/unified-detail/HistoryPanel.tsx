@@ -46,9 +46,11 @@ export default function HistoryPanel({
     getAuthUserName().then(setUserName);
   }, []);
 
-  const seed = useMemo<UnifiedComment[]>(() => {
+  // 줄이 메모 본문을 안 싣는 앱(ERP 목록, 2026-12-07)은 씨앗이 없다 — 빈 목록으로 대신하면 서버 읽기 전에 「기록 없음」이 잠깐 뜬다.
+  // undefined 면 공용 패널이 불러오는 중으로 시작하고, 빈 배열([])은 기록이 정말 없는 줄이라 그대로 씨앗으로 쓴다.
+  const seed = useMemo<UnifiedComment[] | undefined>(() => {
     const arr = rowData?._comments;
-    return Array.isArray(arr) ? toUnifiedComments(arr as DbComment[]) : [];
+    return Array.isArray(arr) ? toUnifiedComments(arr as DbComment[]) : undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rowData?._comments]);
 

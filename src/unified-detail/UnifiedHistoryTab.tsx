@@ -35,6 +35,12 @@ export type UnifiedHistoryTabSource = UnifiedHistorySource & {
   dotIndex?: number;
   /** 부모가 이미 가진 목록 — 읽기가 끝나기 전에 먼저 보여 준다 */
   seed?: UnifiedComment[];
+  /**
+   * 이 분야의 씨앗을 아직 모른다(기록이 없다는 뜻이 아니다). 참이면 다른 분야의 씨앗만 먼저 보여 주지 않고
+   * 첫 읽기가 끝날 때까지 불러오는 중으로 둔다 — 다른 분야 씨앗이 빈 목록이면 「기록 없음」이 잠깐 뜨고,
+   * 기록이 있으면 이 분야 글이 나중에 끼어들어 화면이 흔들리기 때문이다.
+   */
+  seedPending?: boolean;
   /** 떠날 때 치던 글을 이 분야로 보내는 통로 */
   sendDraftOnLeave?: (text: string) => void;
   /** 이 분야에 쓸 때만 입력칸 아래에 보이는 조각 */
@@ -230,6 +236,7 @@ export function UnifiedHistoryTab({
   // 모든 분야 읽기가 실패해 읽은 분야가 없을 때는 씨앗을 그대로 둔다.
   const base = useMemo<MergedHistoryItem[] | null>(() => {
     if (uState !== null && uState.loaded.length > 0) return uState.merged;
+    if (sources.some((source) => source.seedPending === true)) return null; // 씨앗을 모르는 분야가 있으면 일부 씨앗만 보이지 않게
     const seeded = sources.flatMap((source) =>
       source.seed !== undefined ? [{ domain: source.key, comments: source.seed }] : [],
     );
@@ -461,6 +468,15 @@ export function UnifiedHistoryTab({
   }, [buildKakaoReport, sources, byId, adapter]);
 
   const total = base === null ? 0 : base.length;
+  // 씨앗도 읽은 결과도 아직 없으면(base 가 null) 건수를 모르는 것이다 — 「0」 으로 보이거나 0건처럼 흐려지지 않게 한다.
+  // 첫 읽기가 끝나기 전에 한 분야에 글을 먼저 올리거나 일부 분야만 읽히면 uState.loaded 에 그 분야만 들어 있다.
+  // 아직 안 읽힌 분야가 잠깐 「0(흐림)」으로 보이지 않도록, 연결부 상태가 생긴 뒤에는 읽힌 분야(loaded)만 건수를 아는 것으로 본다.
+  const loadedKeys = useMemo(
+    () => (uState !== null && uState.loaded.length > 0 ? new Set(uState.loaded) : null),
+    [uState],
+  );
+  const totalCountKnown =
+    loadedKeys !== null ? sources.every((source) => loadedKeys.has(source.key)) : base !== null;
 
   return (
     <div className="relative flex h-full min-h-0 flex-col" data-unified-history-tab="">
@@ -478,8 +494,13 @@ export function UnifiedHistoryTab({
           className={FILTER_BUTTON_BASE + (activeFilter === ALL_DOMAIN_FILTER ? FILTER_BUTTON_PRESSED : FILTER_BUTTON_IDLE)}
         >
           전체
+          {/* 모를 때는 자리만 두고 가린다(invisible) — 단추 폭이 흔들리지 않게 */}
           <span
-            className={activeFilter === ALL_DOMAIN_FILTER ? "tabular-nums text-wedly-accent-ink" : "tabular-nums text-wedly-muted"}
+            className={
+              (activeFilter === ALL_DOMAIN_FILTER ? "tabular-nums text-wedly-accent-ink" : "tabular-nums text-wedly-muted") +
+              (totalCountKnown ? "" : " invisible")
+            }
+            data-count-pending={totalCountKnown ? undefined : ""}
           >
             {total}
           </span>
@@ -487,6 +508,7 @@ export function UnifiedHistoryTab({
         {sources.map((source, index) => {
           const pressed = activeFilter === source.key;
           const count = counts[source.key];
+          const countKnown = loadedKeys !== null ? loadedKeys.has(source.key) : base !== null;
           return (
             <button
               key={source.key}
@@ -497,12 +519,20 @@ export function UnifiedHistoryTab({
               className={
                 FILTER_BUTTON_BASE +
                 (pressed ? FILTER_BUTTON_PRESSED : FILTER_BUTTON_IDLE) +
-                (count === 0 ? " opacity-60" : "")
+                (countKnown && count === 0 ? " opacity-60" : "")
               }
             >
               <Dot colorClass={dotClassOf(sources, index)} />
               {source.label}
-              <span className={pressed ? "tabular-nums text-wedly-accent-ink" : "tabular-nums text-wedly-muted"}>{count}</span>
+              <span
+                className={
+                  (pressed ? "tabular-nums text-wedly-accent-ink" : "tabular-nums text-wedly-muted") +
+                  (countKnown ? "" : " invisible")
+                }
+                data-count-pending={countKnown ? undefined : ""}
+              >
+                {count}
+              </span>
             </button>
           );
         })}
