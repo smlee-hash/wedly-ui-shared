@@ -54,9 +54,11 @@ vi.mock("./CommonFieldsLauncher", () => ({ CommonFieldsLauncher: () => null }));
 // ── 고정 가짜 자료 (서비스 호출 없음) ──
 const ROW_A = { _id: "row-1", "02상호명": "가상 주식회사" } as RowData;
 const ROW_A_PHONE = { ...ROW_A, "04연락처": "010-1111-2222" } as RowData;
+const ROW_A_BIZ = { ...ROW_A_PHONE, "15사업자번호": "123-45-67890" } as RowData;
 const ROW_B = { _id: "row-2", "02상호명": "다른 가상 회사" } as RowData;
 const KEY_A = "i:tax-amendment:row-1";
 const KEY_PHONE = "p:01011112222";
+const KEY_BIZ = "b:1234567890";
 const KEY_B = "i:tax-amendment:row-2";
 
 const detailOf = (key: string, status: string): CustomerDetailLite => ({
@@ -124,7 +126,7 @@ function probeStates(): string[] {
 }
 
 /** 상세창을 compact 로 연다. 불러오기는 부를 때마다 직접 끝낼 수 있게 줄로 쌓는다. */
-async function mountHost(opts: { initialTab?: string } = {}) {
+async function mountHost(opts: { initialTab?: string; cachedByKey?: Record<string, CustomerDetailLite | null> } = {}) {
   const calls: Call[] = [];
   const loadDomainRows = vi.fn((key: string): Promise<CustomerDetailLite | null> => {
     const d = deferred<CustomerDetailLite | null>();
@@ -140,7 +142,7 @@ async function mountHost(opts: { initialTab?: string } = {}) {
   const onSaved = vi.fn();
   const api: Partial<UnifiedDetailApi> = {
     loadDomainRows,
-    getCachedDomainRows: () => null,
+    getCachedDomainRows: (key: string) => opts.cachedByKey?.[key] ?? null,
     loadTabConfig: async () => ({ data: {} }),
     saveTabConfig: async () => {},
     loadColumnConfig: async () => ({ data: {} }),
@@ -315,6 +317,61 @@ describe("조회 기준이 바뀌면 상세창이 새 기준으로 다시 불러
     expect(document.body.textContent).not.toContain("정보를 불러오지 못했습니다");
     expect(statusDots()).toEqual(["진행중"]);
     expect(probeStates()).toEqual(["false"]);
+  });
+
+  it("★조회 기준이 빠르게 두 번 바뀌어도 마지막 응답이 오면 「불러오는 중」 표시가 꺼진다", async () => {
+    // 첫 화면은 캐시가 있어 detail !== null 인 상태에서 첫 서버 조회가 실패(error !== null).
+    const host = await mountHost({
+      initialTab: "government-subsidy",
+      cachedByKey: { [KEY_A]: detailOf(KEY_A, "대기") },
+    });
+    await host.failLoad(0);
+    expect(document.body.textContent).toContain("정보를 불러오지 못했습니다");
+
+    // 1차 기준 변경(KEY_A → KEY_PHONE): error 가 있어 비조용히(loading=true, error=null) 불러오기 시작.
+    await host.render(ROW_A_PHONE);
+    expect(document.body.textContent).toContain("불러오는 중");
+
+    // 2차 기준 변경(KEY_PHONE → KEY_BIZ)이 첫 응답 전에 바로 이어진다.
+    // 옛 코드: detail !== null && error === null 이 참이 되어 silent=true 로 부르고,
+    // KEY_PHONE 응답은 기준이 달라 버려지며, KEY_BIZ 응답은 silent 라 setLoading(false) 를 건너뛰어 영원히 멈춤.
+    await host.render(ROW_A_BIZ);
+    expect(host.keys()).toEqual([KEY_A, KEY_PHONE, KEY_BIZ]);
+
+    await host.finishLoad(1, "옛값"); // KEY_PHONE 늦은 응답 — 버림
+    await host.finishLoad(2, "진행중"); // KEY_BIZ 최종 응답
+    expect(document.body.textContent).not.toContain("불러오는 중");
+    expect(statusDots()).toEqual(["진행중"]);
+    expect(probeStates()).toEqual(["false"]);
+  });
+
+  it("★조회 기준이 빠르게 두 번 바뀐 뒤 최종 조회가 실패해도 「불러오는 중」에 갇히지 않고 오류를 보인다", async () => {
+    const host = await mountHost({
+      initialTab: "government-subsidy",
+      cachedByKey: { [KEY_A]: detailOf(KEY_A, "대기") },
+    });
+    await host.failLoad(0);
+
+    await host.render(ROW_A_PHONE);
+    await host.render(ROW_A_BIZ);
+    await host.failLoad(2);
+
+    expect(document.body.textContent).not.toContain("불러오는 중");
+    expect(document.body.textContent).toContain("정보를 불러오지 못했습니다");
+  });
+
+  it("★같은 기준으로 왕복(KEY_A → KEY_PHONE → KEY_A)했을 때 옛 KEY_A 응답이 새 응답을 덮지 않는다", async () => {
+    const host = await mountHost({ initialTab: "government-subsidy" });
+    await host.render(ROW_A_PHONE);
+    await host.render(ROW_A);
+    expect(host.keys()).toEqual([KEY_A, KEY_PHONE, KEY_A]);
+
+    await host.finishLoad(2, "최신상태");
+    expect(statusDots()).toEqual(["최신상태"]);
+
+    await host.finishLoad(0, "옛상태"); // 첫 번째 KEY_A 요청의 늦은 응답
+    expect(statusDots()).toEqual(["최신상태"]);
+    expect(document.body.textContent).not.toContain("불러오는 중");
   });
 });
 

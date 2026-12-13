@@ -2873,32 +2873,45 @@ export default function UnifiedDetailView({
   const detailKey = customerKeyFromTaxRow(row, adapter.ownDomain);
   const detailKeyRef = useRef(detailKey);
   useEffect(() => { detailKeyRef.current = detailKey; }, [detailKey]);
+  // 요청 순번 — 같은 기준으로 왕복(A → B → A)해도 먼저 나간 옛 A 응답이 새 A 응답을 덮지 않게 한다.
+  const detailRequestRef = useRef(0);
+  // 「불러오는 중」 표시가 떠 있는 동안은 조용한 재조회(silent)로 덮지 않는다 — 앞선 비조용히 요청이
+  // 취소된 뒤 새 요청이 silent 로 끝나면 loading 이 영원히 꺼지지 않던 문제 방지.
+  const loadingRef = useRef(true);
 
   const loadDetail = useCallback((silent = false) => {
     const key = customerKeyFromTaxRow(row, adapter.ownDomain);
-    if (!silent) {
+    const requestId = ++detailRequestRef.current;
+    const isCurrent = () =>
+      mountedRef.current && detailKeyRef.current === key && detailRequestRef.current === requestId;
+    const effectiveSilent = silent && !loadingRef.current;
+    if (!effectiveSilent) {
       // 표에서 미리 받아둔 분야 현황이 있으면 즉시 표시(불러오는 중 없이), 없으면 로딩 표시.
       const cached = adapter.api.getCachedDomainRows(key);
       if (cached) {
         setDetail(cached);
+        loadingRef.current = false;
         setLoading(false);
       } else {
+        loadingRef.current = true;
         setLoading(true);
       }
       setError(null);
     }
     adapter.api.loadDomainRows(key)
       .then((data) => {
-        if (!mountedRef.current || detailKeyRef.current !== key) return;
+        if (!isCurrent()) return;
         if (data) setDetail(data);
         setRowsLoadFailed(false);
-        if (!silent) setLoading(false);
+        setError(null);
+        loadingRef.current = false;
+        setLoading(false);
       })
       .catch(() => {
-        if (!mountedRef.current || detailKeyRef.current !== key) return;
+        if (!isCurrent()) return;
         // 조용한 새로고침이어도 "못 불러왔다"는 기억한다 — 이후 판정이 이 값을 본다.
         setRowsLoadFailed(true);
-        if (!silent) {
+        if (!effectiveSilent) {
           setError("정보를 불러오지 못했습니다. 다시 시도해 주세요.");
           // 「업무 현황」은 오류 때 비어 있다 — 좁은 화면은 오류가 보이는 「정보 · 기록」 칸으로 옮기고,
           // 넓은 화면은 레일을 접어 빈 칸을 남기지 않는다(실패한 그때 한 번).
@@ -2906,25 +2919,26 @@ export default function UnifiedDetailView({
             setNarrowPane((pane) => (pane === "side" ? "center" : pane));
             setTrackRailOpen(false);
           }
-          setLoading(false);
         }
+        loadingRef.current = false;
+        setLoading(false);
       });
   }, [row, adapter]);
 
   useEffect(() => {
-    if (isNew) { setLoading(false); return; } // 신규 등록은 불러올 기존 데이터가 없음
+    if (isNew) { loadingRef.current = false; setLoading(false); return; } // 신규 등록은 불러올 기존 데이터가 없음
     loadDetail(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 조회 기준이 바뀌면 새 기준으로 다시 부른다. 이미 화면에 내용이 있고 오류가 없으면 조용히(스피너 없이 —
-  //  입력하던 칸이 사라지지 않게), 아직 못 받았거나 오류가 떠 있으면 처음처럼 부른다.
+  // 조회 기준이 바뀌면 새 기준으로 다시 부른다. 이미 화면에 내용이 있고 오류가 없으며 불러오는 중이 아니면
+  // 조용히(스피너 없이 — 입력하던 칸이 사라지지 않게), 아직 못 받았거나 오류·불러오는 중이면 처음처럼 부른다.
   const keyLoadedRef = useRef(detailKey);
   useEffect(() => {
     if (isNew || keyLoadedRef.current === detailKey) return;
     keyLoadedRef.current = detailKey;
-    loadDetail(detail !== null && error === null);
-  }, [detailKey, isNew, loadDetail, detail, error]);
+    loadDetail(detail !== null && error === null && !loading);
+  }, [detailKey, isNew, loadDetail, detail, error, loading]);
 
   // 어떤 칸이든 저장되면: 모달의 분야 데이터(detail)를 조용히 새로고침
   //  → '전체 영역 현황' 요약표·상단 상태점·분야 탭 값이 그 자리에서 바로 반영된다.
