@@ -30,15 +30,17 @@ function approxTextEm(s: string): number {
 
 /**
  * 전화번호 꼴이면 tel: 주소에 넣을 숫자만 돌려준다. 아니면 null.
- * 국내 번호(0 으로 시작 9~11자리)·대표번호(15xx~19xx 8자리)·국제번호(맨 앞 「+」 하나, 10~13자리)만 받는다.
- * 사업자번호(123-45-67890)·날짜(2026-12-11)·법인번호처럼 숫자만 이어진 다른 값은 링크로 만들지 않는다.
+ * 국내 번호(0 으로 시작 9~11자리, 050x 안심번호 12자리)·전국 대표번호(15xx·16xx·18xx, 1588-1234 처럼 4-4 묶음)·
+ * 국제번호(맨 앞 「+」 하나, 8~15자리)만 받는다.
+ * 사업자번호(123-45-67890)·날짜(2026-12-11·1995-05-15)·법인번호처럼 숫자만 이어진 다른 값은 링크로 만들지 않는다.
  */
 function telDigits(value: string): string | null {
   const v = value.trim();
   if (!/^\+?[\d\s\-()]+$/.test(v)) return null;
   const digits = v.replace(/\D/g, "");
-  if (v.startsWith("+")) return digits.length >= 10 && digits.length <= 13 ? `+${digits}` : null;
-  if (/^0\d{8,10}$/.test(digits) || /^1[5-9]\d{6}$/.test(digits)) return digits;
+  if (v.startsWith("+")) return digits.length >= 8 && digits.length <= 15 ? `+${digits}` : null;
+  if (/^0\d{8,10}$/.test(digits) || /^050\d{9}$/.test(digits)) return digits;
+  if (/^1[568]\d{2}[\s-]?\d{4}$/.test(v)) return digits;
   return null;
 }
 
@@ -56,6 +58,11 @@ const NON_TEL_TYPES: ReadonlySet<ColumnDef["type"]> = new Set<ColumnDef["type"]>
 /** "이름 <이메일>" → 이름만 — 표 칸(collab-cell personDisplayName)과 같은 규칙. */
 function personDisplayName(v: string): string {
   return v.replace(/\s*<[^>]*>\s*/g, "").trim() || v;
+}
+
+/** 비었거나 공백만 있는 값 — 머리(cellText)와 항목 칸이 같은 규칙으로 빈 값으로 본다. */
+function isBlank(v: unknown): boolean {
+  return v == null || (typeof v === "string" && v.trim() === "");
 }
 
 function cellText(v: unknown): string {
@@ -218,7 +225,7 @@ export function MobileCardList({
                     const col = allColumns.find((c) => c.key === k);
                     // 비어 있고 라벨이 팀장/팀원이면 같은 패턴의 다른 키에서 fallback (표 셀·상세 모달 같은 좁은 규칙)
                     let v: unknown = row[k];
-                    if ((v == null || v === "") && col) {
+                    if (isBlank(v) && col) {
                       const norm = (col.label || "").replace(/\s/g, "").toLowerCase();
                       const isLeader = norm === "팀장" || norm === "담당팀장" || norm === "담당사무장";
                       const isMember = norm === "팀원" || norm === "담당팀원";
@@ -226,7 +233,7 @@ export function MobileCardList({
                         for (const rowKey of Object.keys(row)) {
                           if (rowKey === k || rowKey.startsWith("_")) continue;
                           const otherVal = row[rowKey];
-                          if (otherVal == null || otherVal === "") continue;
+                          if (isBlank(otherVal)) continue;
                           if (isLeader && (rowKey.startsWith("team_leader_") || rowKey === "team_leader")) {
                             v = otherVal;
                             break;
@@ -238,7 +245,7 @@ export function MobileCardList({
                         }
                       }
                     }
-                    if (v == null || v === "") return null;
+                    if (isBlank(v)) return null;
                     if (typeof v === "object" && !Array.isArray(v)) return null;
                     // 라벨
                     let label: string;
@@ -255,7 +262,7 @@ export function MobileCardList({
                     let display: string;
                     let rawValue: string | number | boolean | null;
                     if (Array.isArray(v)) {
-                      const items = v.map((x) => (x == null ? "" : String(x))).filter(Boolean);
+                      const items = v.map((x) => (x == null ? "" : String(x).trim())).filter(Boolean);
                       if (items.length === 0) return null;
                       display = items.join(", ");
                       rawValue = display;
@@ -305,7 +312,7 @@ export function MobileCardList({
                   const dotColor = isLeader ? "bg-wedly-accent" : "bg-wedly-green";
                   const names = String(v.display).split(",").map((s) => s.trim()).filter(Boolean);
                   return (
-                    <span className="inline-flex flex-wrap items-center gap-1">
+                    <span className="inline-flex max-w-full flex-wrap items-center gap-1">
                       {names.map((n) => (
                         <span
                           key={n}
@@ -335,7 +342,7 @@ export function MobileCardList({
                         <dt data-card-label="true" className="truncate text-wedly-hint text-wedly-muted">
                           {v.label}
                         </dt>
-                        <dd className="mt-0.5 min-w-0 overflow-hidden break-keep text-wedly-sub font-semibold tabular-nums text-wedly-t1 [overflow-wrap:anywhere]">
+                        <dd className="mt-0.5 min-w-0 overflow-hidden break-keep text-wedly-sub font-semibold tabular-nums text-wedly-t1 [overflow-wrap:anywhere] [&_[data-chip]]:max-w-full [&_[data-chip]]:truncate [&_[data-chip]]:align-top">
                           {renderFieldValue ? renderFieldValue(v.col, v.rawValue, row) : renderLegacyValue(v)}
                         </dd>
                       </div>

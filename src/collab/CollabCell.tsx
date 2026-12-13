@@ -12,13 +12,18 @@ const CHIP_BASE = "px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-n
 
 // 색 딱지 1개. 팀장/팀원 사람 칩은 점(dot)+알약, 그 외는 일반 딱지.
 // cn 에 tailwind-merge 가 없어 inline-block/inline-flex 를 동시에 주지 않도록 한쪽만 내보낸다.
+// data-chip: 휴대폰 카드(MobileCardList)가 좁은 칸에서만 이 딱지를 칸 폭·말줄임으로 묶는 표시(표 화면 모양은 그대로).
 function Chip({ chip }: { chip: CellChip }) {
   return (
-    <span className={cn(chip.dot ? "inline-flex items-center gap-1" : "inline-block", CHIP_BASE, chip.className)}>
+    <span data-chip="true" className={cn(chip.dot ? "inline-flex items-center gap-1" : "inline-block", CHIP_BASE, chip.className)}>
       {chip.dot ? (
-        <span className={cn("inline-block w-1.5 h-1.5 rounded-full", chip.dot)} aria-hidden="true" />
-      ) : null}
-      {chip.label}
+        <>
+          <span className={cn("inline-block w-1.5 h-1.5 shrink-0 rounded-full", chip.dot)} aria-hidden="true" />
+          <span className="min-w-0 truncate">{chip.label}</span>
+        </>
+      ) : (
+        chip.label
+      )}
     </span>
   );
 }
@@ -72,7 +77,7 @@ export function ColoredCell({
     return <Chip chip={content.chips[0]} />;
   }
   return (
-    <span className="inline-flex flex-wrap gap-1">
+    <span className="inline-flex max-w-full flex-wrap gap-1">
       {content.chips.map((c, i) => (
         <Chip key={`${c.label}-${i}`} chip={c} />
       ))}

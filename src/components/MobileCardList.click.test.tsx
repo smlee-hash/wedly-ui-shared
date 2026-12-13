@@ -29,9 +29,6 @@ const row = {
 
 let host: HTMLDivElement;
 let root: Root;
-const stopNavigation = (e: Event) => {
-  e.preventDefault();
-};
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -41,8 +38,6 @@ beforeEach(() => {
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
-  // jsdom 은 tel:·# 주소 이동을 못 하므로 기본 동작만 막는다(전파는 그대로).
-  document.addEventListener("click", stopNavigation, true);
 });
 
 afterEach(() => {
@@ -50,7 +45,6 @@ afterEach(() => {
     root.unmount();
   });
   host.remove();
-  document.removeEventListener("click", stopNavigation, true);
 });
 
 function mount(openRow: (...args: unknown[]) => void) {
@@ -73,25 +67,43 @@ function mount(openRow: (...args: unknown[]) => void) {
         error: null,
         searchQuery: "",
         renderFieldValue: (col: ColumnDef, v: unknown) =>
-          col.key === "site" ? createElement("a", { href: "#site", "data-testid": "site-link" }, String(v)) : String(v),
+          col.key === "site"
+            ? createElement(
+                "a",
+                { href: "https://example.com/", "data-testid": "site-link" },
+                createElement("svg", { "data-testid": "site-icon" }),
+                createElement("span", { "data-testid": "site-text" }, String(v)),
+              )
+            : String(v),
       } as never),
     );
   });
 }
 
-function click(el: Element | null) {
+/**
+ * 누르고, 링크의 기본 동작(전화 걸기·주소 이동)이 막혔는지 돌려준다.
+ * jsdom 은 tel:·다른 주소 이동을 못 하므로 누르는 동안만 링크 주소를 같은 쪽 「#」 으로 바꿔 둔다
+ * — 기본 동작을 대신 막지 않으므로 부품이 preventDefault 를 부르면 그대로 드러난다.
+ */
+function click(el: Element | null): { defaultPrevented: boolean } {
   if (!el) throw new Error("누를 대상을 화면에서 찾지 못했습니다");
+  const link = el.closest("a[href]");
+  const href = link?.getAttribute("href") ?? null;
+  if (link) link.setAttribute("href", "#");
+  const ev = new MouseEvent("click", { bubbles: true, cancelable: true });
   act(() => {
-    el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    el.dispatchEvent(ev);
   });
+  if (link && href !== null) link.setAttribute("href", href);
+  return { defaultPrevented: ev.defaultPrevented };
 }
 
 describe("휴대폰 카드 누르기", () => {
   it("상호·항목 값을 누르면 상세가 한 번 열린다", () => {
     const openRow = vi.fn();
     mount(openRow);
-    click([...host.querySelectorAll("span")].find((s) => s.textContent === "예시상사") ?? null);
-    click(host.querySelector('[data-card-field="seen"] dd'));
+    expect(click([...host.querySelectorAll("span")].find((s) => s.textContent === "예시상사") ?? null).defaultPrevented).toBe(false);
+    expect(click(host.querySelector('[data-card-field="seen"] dd')).defaultPrevented).toBe(false);
     expect(openRow).toHaveBeenCalledTimes(2);
     expect(openRow).toHaveBeenNthCalledWith(1, row);
     expect(openRow).toHaveBeenNthCalledWith(2, row);
@@ -100,14 +112,19 @@ describe("휴대폰 카드 누르기", () => {
   it("전화 링크를 누르면 상세를 열지 않는다", () => {
     const openRow = vi.fn();
     mount(openRow);
-    click(host.querySelector('a[href^="tel:"] span'));
+    // 전화 걸기(링크 기본 동작)는 막지 않는다
+    expect(click(host.querySelector('a[href^="tel:"] span')).defaultPrevented).toBe(false);
+    expect(host.querySelector('a[href^="tel:"]')?.getAttribute("href")).toBe("tel:01012345678");
     expect(openRow).not.toHaveBeenCalled();
   });
 
   it("앱이 셀 안에 그린 링크를 누르면 상세를 열지 않는다", () => {
     const openRow = vi.fn();
     mount(openRow);
-    click(host.querySelector('[data-testid="site-link"]'));
+    // 링크 자체·안쪽 글자·안쪽 그림 어디를 눌러도 상세는 열지 않고, 링크 이동은 막지 않는다
+    for (const id of ["site-link", "site-text", "site-icon"]) {
+      expect(click(host.querySelector(`[data-testid="${id}"]`)).defaultPrevented).toBe(false);
+    }
     expect(openRow).not.toHaveBeenCalled();
   });
 

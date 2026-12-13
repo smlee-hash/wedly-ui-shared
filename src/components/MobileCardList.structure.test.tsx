@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MobileCardList } from "./MobileCardList";
+import { createColoredFieldRenderer } from "../collab/CollabCell";
 import type { ColumnDef } from "../types/columns";
 
 vi.stubGlobal("React", React);
@@ -110,6 +111,16 @@ describe.each([
     expect(html).not.toMatch(/data-card-field="created"[^>]*class="[^"]*\bcol-span-2\b/);
   });
 
+  it("공백만 있는 값은 머리에도 항목 칸에도 그리지 않는다", () => {
+    const html = render({
+      ...extra,
+      mobileCardFields: ["status", "rep", "phone", "memo", "seen"],
+      pagedData: [{ ...row, status: "  ", rep: " ", phone: "\t", memo: [" ", ""] as never }],
+    });
+    expect(fieldLabels(html)).toEqual(["조회상태"]);
+    expect(html.split("<dd").length - 1).toBe(1);
+  });
+
   it("사람 칸은 이메일을 뗀 이름 길이로 넓은 칸을 정한다", () => {
     const html = render({
       ...extra,
@@ -118,6 +129,42 @@ describe.each([
       pagedData: [{ ...row, owner: "김혜나 <hyena.kim@wedly.kr>" }],
     });
     expect(html).not.toMatch(/data-card-field="owner"[^>]*class="[^"]*\bcol-span-2\b/);
+  });
+});
+
+describe("좁은 폭(320px)의 색 배지", () => {
+  const chipColumns = [
+    ...columns,
+    { key: "stage", label: "단계", type: "select" },
+    { key: "tags", label: "분류", type: "multi_select" },
+  ] as ColumnDef[];
+
+  it("표 셀 색 배지는 칸 폭을 넘지 않고 말줄임으로 줄인다", () => {
+    const html = render({
+      allColumns: chipColumns,
+      mobileCardFields: ["stage", "tags"],
+      pagedData: [{ ...row, stage: "사업자등록증 미제출건", tags: "서류 보완 요청 받음, 재방문 일정 조율 중" }],
+      renderFieldValue: createColoredFieldRenderer({}),
+    });
+    // 배지에는 표시가 붙고, 카드 칸이 그 배지를 칸 폭·말줄임으로 묶는다(표 화면 배지는 그대로).
+    expect(html.match(/data-chip="true"/g)?.length).toBe(3);
+    // 서버 그리기는 class 속 「&」 를 「&amp;」 로 적는다
+    const dd = (html.match(/<dd class="([^"]*)"/)?.[1] ?? "").replace(/&amp;/g, "&");
+    expect(dd.split(" ")).toEqual(
+      expect.arrayContaining(["[&_[data-chip]]:max-w-full", "[&_[data-chip]]:truncate"]),
+    );
+    // 배지 여러 개를 감싼 줄도 칸 폭을 넘지 않는다
+    expect(html).toMatch(/<span class="[^"]*\bmax-w-full\b[^"]*"><span data-chip="true"/);
+  });
+
+  it("렌더러 없는 앱의 팀장·팀원 칩 줄도 칸 폭을 넘지 않는다", () => {
+    const html = render({
+      allColumns: [...columns, { key: "leader", label: "팀장", type: "text" }],
+      mobileCardFields: ["leader"],
+      pagedData: [{ ...row, leader: "아주아주긴이름의팀장님, 김철수" }],
+    });
+    // 칩 하나하나가 아니라 칩들을 감싼 줄(flex-wrap)이 칸 폭을 넘지 않아야 한다
+    expect(html).toMatch(/<span class="inline-flex[^"]*\bmax-w-full\b[^"]*\bflex-wrap\b/);
   });
 });
 
@@ -162,12 +209,26 @@ describe("카드 머리", () => {
     ["1588-1234", "tel:15881234"],
     ["+82 10-1234-5678", "tel:+821012345678"],
     ["031) 123-4567", "tel:0311234567"],
+    ["0507-1234-5678", "tel:050712345678"],
+    ["1644 1234", "tel:16441234"],
+    ["+49 1512 3456 7890", "tel:+49151234567890"],
   ])("전화번호 %s 는 눌러서 전화(%s)", (phone, href) => {
     const html = render({ mobileCardFields: [], pagedData: [{ ...row, phone }] });
     expect(html).toContain(`href="${href}"`);
   });
 
-  it.each(["123-45-67890", "2026.12.11", "2026-12-11", "010+1234-5678", "110111-1234567", "1234-5678"])(
+  it.each([
+    "123-45-67890",
+    "2026.12.11",
+    "2026-12-11",
+    "1995-05-15",
+    "1899-01-01",
+    "1588-12-34",
+    "1700-1234",
+    "010+1234-5678",
+    "110111-1234567",
+    "1234-5678",
+  ])(
     "전화번호가 아닌 값 %s 는 링크·전화 아이콘 없이 글자만",
     (phone) => {
       const html = render({ mobileCardFields: [], pagedData: [{ ...row, phone }] });
