@@ -693,7 +693,13 @@ export function HistoryPanel({
     const text = draftRef.current;
     if (!draftId || draftKey === undefined) {
       // 쓸 곳이 없어졌다(읽기 전용 등) — 치던 글은 마지막 열쇠에 담아 둔다.
+      // 단, 보내던 중이던 열쇠면 성공 뒤 돌아왔을 때 이미 저장된 글이 작성칸에 남아 두 번 등록되지 않게
+      // 지금 작성칸을 비우고 되살리기 표시도 비운다(실패면 catch 가 담아 둔 글이 돌아올 때 되살아난다).
       if (last && text.trim()) writeDraft(last.key, text);
+      if (last && last.key === sendingKeyRef.current) {
+        if (text) setDraft("");
+        restoredKeyRef.current = undefined;
+      }
       setDraftChecking(false);
       return;
     }
