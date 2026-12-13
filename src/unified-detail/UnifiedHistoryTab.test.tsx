@@ -981,6 +981,18 @@ describe("UnifiedHistoryTab — 읽기가 끝나기 전·첫 읽기가 모두 �
 
     expect(shownTexts()).toEqual([TAX_ONLY.text]);
     expect(filterButtons().map(countOf)).toEqual(["1", "1", "0"]);
+    const taxBtn = filterButton("tax");
+    const taxSpan = must(taxBtn.lastElementChild, "경정청구 숫자 칸");
+    expect(taxSpan.classList.contains("invisible")).toBe(false);
+    expect(taxSpan.hasAttribute("data-count-pending")).toBe(false);
+    expect(taxBtn.className).not.toContain("opacity-60");
+    for (const key of ["all", "gov"] as const) {
+      const btn = filterButton(key);
+      const span = must(btn.lastElementChild, `${key} 숫자 칸`);
+      expect(span.classList.contains("invisible")).toBe(true);
+      expect(span.hasAttribute("data-count-pending")).toBe(true);
+      expect(btn.className).not.toContain("opacity-60");
+    }
     expect(qAll(EDIT)).toHaveLength(0);
     expect(qAll(DELETE)).toHaveLength(0);
     errorSpy.mockRestore();
