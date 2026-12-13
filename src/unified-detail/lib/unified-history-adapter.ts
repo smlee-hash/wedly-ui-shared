@@ -140,10 +140,12 @@ export function createUnifiedHistoryAdapter(opts: UnifiedHistoryAdapterOptions):
   const findItem = (id: string) => mergedNow().find((item) => item.id === id);
 
   // 쓰기가 성공하면 그 분야 시계를 올려 확정한다 — 이보다 먼저 시작한 읽기는 버려진다.
+  // 서버가 돌려준 최신 목록 전체를 알게 됐으므로 이전 읽기 실패 표시도 함께 지운다.
   const confirmWrite = (domain: string, comments: UnifiedComment[]) => {
     const clock = clockOf(domain);
     clock.settled = ++clock.issued;
     lists = replaceDomainComments(lists, domain, [...comments]);
+    failed.delete(domain);
   };
 
   const readAll: UnifiedHistoryAdapter["fetch"] = async () => {

@@ -9,7 +9,7 @@
 //   저장이 실패해도 화면엔 글이 남고 입력칸이 비워졌다(= 사용자는 저장된 줄 안다).
 //   이제 실패하면 ① 목록을 이전 값으로 되돌리고 ② 오류를 **다시 던진다**.
 //   안내는 위쪽 부품(HistoryPanel) 한 곳에서만 한다 — 알림창이 두 번 뜨지 않게.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { HistoryPanel as SharedHistoryPanel, type HistoryAdapter } from "./HistoryPanel";
 import type { UnifiedComment } from "../unified/history-core";
 import { timeAgo } from "../lib/utils";
@@ -46,27 +46,31 @@ export default function SectionHistoryPanel({
    *  ★완성된 목록을 받는다 — 작성자 이름·출처는 이 부품만 알기 때문이다(2026-08-26). */
   sendOnLeave?: (next: UnifiedComment[]) => void;
 }) {
-  const [list, setList] = useState<UnifiedComment[]>(() => initial);
-  const lastSigRef = useRef<string>(signatureOf(initial));
-
-  // 부모가 준 목록이 실제로 바뀌면 따라간다(부모가 다시 불러왔거나, 저장 실패로 되돌린 경우).
+  // 부모가 준 목록이나 대상(storageId)이 바뀌면 렌더 중에 바로 맞춘다 —
+  // 효과(useEffect)로 한 렌더 늦추면 업체 전환·다시 시도 직후 첫 렌더에서 옛 목록으로 초안을 대조할 수 있다.
   const initialSig = useMemo(() => signatureOf(initial), [initial]);
-  useEffect(() => {
-    if (lastSigRef.current === initialSig) return;
-    lastSigRef.current = initialSig;
+  const [list, setList] = useState<UnifiedComment[]>(() => initial);
+  const [seenInitialSig, setSeenInitialSig] = useState<string>(initialSig);
+  const [seenStorageId, setSeenStorageId] = useState<string>(storageId);
+  if (seenStorageId !== storageId || seenInitialSig !== initialSig) {
+    setSeenStorageId(storageId);
+    setSeenInitialSig(initialSig);
     setList(initial);
-  }, [initialSig, initial]);
+  }
+  const storageIdRef = useRef(storageId);
+  useLayoutEffect(() => {
+    storageIdRef.current = storageId;
+  }, [storageId]);
 
   /** 목록을 바꾸고 저장을 **기다린다**. 실패하면 되돌리고 오류를 다시 던진다. */
   const commit = useCallback(
     async (next: UnifiedComment[], prev: UnifiedComment[]): Promise<UnifiedComment[]> => {
+      const targetStorageId = storageIdRef.current;
       setList(next);
-      lastSigRef.current = signatureOf(next);
       try {
         await onPersist(next);
       } catch (e) {
-        setList(prev);
-        lastSigRef.current = signatureOf(prev);
+        if (storageIdRef.current === targetStorageId) setList(prev);
         throw e; // 안내는 위쪽 부품 한 곳에서만
       }
       return next;
@@ -125,6 +129,7 @@ export default function SectionHistoryPanel({
 
   return (
     <SharedHistoryPanel
+      key={storageId}
       pageId={storageId}
       adapter={adapter}
       currentUserName={currentUserName || "나"}
