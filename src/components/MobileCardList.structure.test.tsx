@@ -81,6 +81,61 @@ describe.each([
     expect(html).toMatch(/data-card-field="memo"[^>]*class="[^"]*\bcol-span-2\b/);
     expect(html).not.toMatch(/data-card-field="seen"[^>]*class="[^"]*\bcol-span-2\b/);
   });
+
+  it("라벨-값은 dl·dt·dd 로 그려 화면 읽기 프로그램도 짝을 읽는다", () => {
+    const html = render({ ...extra, mobileCardFields: ["created", "seen"] });
+    expect(html).toMatch(/<dl[^>]*data-card-fields="true"/);
+    expect(html).toMatch(/<dt[^>]*data-card-label="true"[^>]*>조회상태<\/dt><dd[^>]*>/);
+  });
+
+  it("머리가 그리지 못한 값(배열 대표자·빈 상태)은 항목 칸에서 빼지 않는다", () => {
+    const html = render({
+      ...extra,
+      mobileCardFields: ["rep", "seen"],
+      pagedData: [{ ...row, rep: ["홍길동", "김철수"] as never, status: "  " }],
+    });
+    expect(fieldLabels(html)).toEqual(["대표자명", "조회상태"]);
+    expect(html).toContain("홍길동");
+    // 빈 상태는 배지를 그리지 않는다
+    expect(html).not.toContain("rounded-full px-2 py-0.5 text-xs");
+  });
+
+  it("일시는 표 칸과 같은 형식으로 줄이고, 줄인 글자 길이로 넓은 칸을 정한다", () => {
+    const html = render({
+      ...extra,
+      allColumns: [...columns.filter((c) => c.key !== "created"), { key: "created", label: "등록일시", type: "datetime" }],
+      mobileCardFields: ["created", "seen"],
+      pagedData: [{ ...row, created: "2026-12-11T08:02:00.000Z" }],
+    });
+    expect(html).not.toMatch(/data-card-field="created"[^>]*class="[^"]*\bcol-span-2\b/);
+  });
+
+  it("사람 칸은 이메일을 뗀 이름 길이로 넓은 칸을 정한다", () => {
+    const html = render({
+      ...extra,
+      allColumns: [...columns, { key: "owner", label: "담당자", type: "person" }],
+      mobileCardFields: ["owner", "seen"],
+      pagedData: [{ ...row, owner: "김혜나 <hyena.kim@wedly.kr>" }],
+    });
+    expect(html).not.toMatch(/data-card-field="owner"[^>]*class="[^"]*\bcol-span-2\b/);
+  });
+});
+
+describe("렌더러가 없는 앱의 값 글자", () => {
+  it("일시는 2026.12.11 17:02, 사람은 이름만 보인다", () => {
+    const html = render({
+      allColumns: [
+        ...columns.filter((c) => c.key !== "created"),
+        { key: "created", label: "등록일시", type: "datetime" },
+        { key: "owner", label: "담당자", type: "person" },
+      ],
+      mobileCardFields: ["created", "owner"],
+      pagedData: [{ ...row, created: "2026-12-11T08:02:00.000Z", owner: "김혜나 <hyena.kim@wedly.kr>" }],
+    });
+    expect(html).toContain(">2026.12.11 17:02<");
+    expect(html).toContain(">김혜나<");
+    expect(html).not.toContain("hyena.kim@wedly.kr");
+  });
 });
 
 describe("카드 머리", () => {
@@ -98,5 +153,41 @@ describe("카드 머리", () => {
   it("긴 상호도 잘리지 않고 두 줄까지 보인다", () => {
     const html = render({ mobileCardFields: [] });
     expect(html).toMatch(/class="[^"]*\bline-clamp-2\b[^"]*"[^>]*>예시상사</);
+    // 띄어쓰기 없는 긴 상호도 칸 안에서 줄을 바꾼다
+    expect(html).toMatch(/class="[^"]*\[overflow-wrap:anywhere\][^"]*"[^>]*>예시상사</);
+  });
+
+  it.each([
+    ["02-123-4567", "tel:021234567"],
+    ["1588-1234", "tel:15881234"],
+    ["+82 10-1234-5678", "tel:+821012345678"],
+    ["031) 123-4567", "tel:0311234567"],
+  ])("전화번호 %s 는 눌러서 전화(%s)", (phone, href) => {
+    const html = render({ mobileCardFields: [], pagedData: [{ ...row, phone }] });
+    expect(html).toContain(`href="${href}"`);
+  });
+
+  it.each(["123-45-67890", "2026.12.11", "2026-12-11", "010+1234-5678", "110111-1234567", "1234-5678"])(
+    "전화번호가 아닌 값 %s 는 링크·전화 아이콘 없이 글자만",
+    (phone) => {
+      const html = render({ mobileCardFields: [], pagedData: [{ ...row, phone }] });
+      expect(html).not.toContain("tel:");
+      expect(html).not.toContain("lucide-phone");
+      expect(html).toContain(phone);
+    },
+  );
+
+  it("숫자 칸 값은 대표번호 꼴이어도 링크로 만들지 않는다", () => {
+    const html = render({
+      mobileCardFields: [],
+      allColumns: [...columns.filter((c) => c.key !== "phone"), { key: "phone", label: "금액", type: "number" }],
+      pagedData: [{ ...row, phone: "15881234" }],
+    });
+    expect(html).not.toContain("tel:");
+  });
+
+  it("숫자로 저장된 값은 링크로 만들지 않는다", () => {
+    const html = render({ mobileCardFields: [], pagedData: [{ ...row, phone: 15881234 }] });
+    expect(html).not.toContain("tel:");
   });
 });

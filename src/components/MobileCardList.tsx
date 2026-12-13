@@ -28,11 +28,34 @@ function approxTextEm(s: string): number {
   return n;
 }
 
-/** 전화번호 꼴이면 tel: 주소에 넣을 숫자만 돌려준다. 아니면 null. */
+/**
+ * 전화번호 꼴이면 tel: 주소에 넣을 숫자만 돌려준다. 아니면 null.
+ * 국내 번호(0 으로 시작 9~11자리)·대표번호(15xx~19xx 8자리)·국제번호(맨 앞 「+」 하나, 10~13자리)만 받는다.
+ * 사업자번호(123-45-67890)·날짜(2026-12-11)·법인번호처럼 숫자만 이어진 다른 값은 링크로 만들지 않는다.
+ */
 function telDigits(value: string): string | null {
-  if (!/^[\d\s\-+().]+$/.test(value)) return null;
-  const digits = value.replace(/[^\d+]/g, "");
-  return digits.replace(/\D/g, "").length >= 8 && digits.replace(/\D/g, "").length <= 13 ? digits : null;
+  const v = value.trim();
+  if (!/^\+?[\d\s\-()]+$/.test(v)) return null;
+  const digits = v.replace(/\D/g, "");
+  if (v.startsWith("+")) return digits.length >= 10 && digits.length <= 13 ? `+${digits}` : null;
+  if (/^0\d{8,10}$/.test(digits) || /^1[5-9]\d{6}$/.test(digits)) return digits;
+  return null;
+}
+
+/** 값이 전화번호 꼴이어도 전화 링크로 만들지 않는 칸 종류. */
+const NON_TEL_TYPES: ReadonlySet<ColumnDef["type"]> = new Set<ColumnDef["type"]>([
+  "number",
+  "percent",
+  "date",
+  "datetime",
+  "last_edited_time",
+  "auto_increment_id",
+  "formula",
+]);
+
+/** "이름 <이메일>" → 이름만 — 표 칸(collab-cell personDisplayName)과 같은 규칙. */
+function personDisplayName(v: string): string {
+  return v.replace(/\s*<[^>]*>\s*/g, "").trim() || v;
 }
 
 function cellText(v: unknown): string {
@@ -106,15 +129,22 @@ export function MobileCardList({
         </div>
       ) : (
         pagedData.map((row, idx) => {
-          const status = typeof row[statusKey] === "string" ? (row[statusKey] as string) : "";
+          const status = typeof row[statusKey] === "string" ? (row[statusKey] as string).trim() : "";
           const statusColor = getStatusClass(status);
           const cfClass = getConditionalFormatClass(row);
           const subLeft = cellText(row[subtitleLeftKey]);
           const subRight = cellText(row[subtitleRightKey]);
-          const tel = subRight ? telDigits(subRight) : null;
+          // 숫자·날짜·번호 칸 값(예: 금액 15881234)은 전화번호 꼴이어도 링크로 만들지 않는다.
+          const subRightType = allColumns.find((c) => c.key === subtitleRightKey)?.type;
+          const tel =
+            subRight && typeof row[subtitleRightKey] === "string" && !(subRightType && NON_TEL_TYPES.has(subRightType))
+              ? telDigits(subRight)
+              : null;
           const commentCount = typeof row._commentCount === "number" && row._commentCount > 0 ? row._commentCount : 0;
-          // 머리(상호·대표자·연락처·상태)에 이미 보이는 값은 항목 칸에 다시 그리지 않는다.
-          const headerKeys = new Set([titleKey, subtitleLeftKey, subtitleRightKey, statusKey].filter(Boolean));
+          // 머리(상호·대표자·연락처·상태)에 실제로 그린 값만 항목 칸에서 뺀다 — 머리가 못 그린 값(배열 등)은 항목 칸에 남는다.
+          const headerKeys = new Set(
+            [titleKey, subLeft ? subtitleLeftKey : "", subRight ? subtitleRightKey : "", status ? statusKey : ""].filter(Boolean),
+          );
           return (
             <div
               // 차수별로 펼친 줄은 _id 를 공유하므로 줄마다 다른 _rowKey 를 먼저 쓴다(카드 자리 섞임 방지).
@@ -123,11 +153,15 @@ export function MobileCardList({
                 "rounded-xl border border-wedly-bd p-3.5 shadow-sm cursor-pointer active:bg-wedly-bg-gray transition-colors",
                 cfClass ? cfClass : "bg-white",
               )}
-              onClick={() => openRow(row)}
+              onClick={(e) => {
+                const hit = (e.target as Element).closest?.("a, button, input, select, textarea, label");
+                if (hit && hit !== e.currentTarget && e.currentTarget.contains(hit)) return;
+                openRow(row);
+              }}
             >
               {/* ① 눈이 먼저 갈 한 줄 — 상호(굵게) + 상태 배지 */}
               <div className="flex items-start justify-between gap-2">
-                <span className="min-w-0 flex-1 line-clamp-2 break-keep text-wedly-section font-bold text-wedly-t1">
+                <span className="min-w-0 flex-1 line-clamp-2 break-keep text-wedly-section font-bold text-wedly-t1 [overflow-wrap:anywhere]">
                   {String(row[titleKey] || "-")}
                 </span>
                 {status && (
@@ -154,17 +188,14 @@ export function MobileCardList({
                   (tel ? (
                     <a
                       href={`tel:${tel}`}
-                      className="inline-flex shrink-0 items-center gap-1 tabular-nums text-wedly-t2"
+                      className="inline-flex min-h-8 min-w-0 items-center gap-1 tabular-nums text-wedly-t2"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <Phone className="h-3.5 w-3.5 shrink-0 text-wedly-muted" aria-hidden="true" />
-                      {subRight}
+                      <span className="truncate">{subRight}</span>
                     </a>
                   ) : (
-                    <span className="inline-flex min-w-0 items-center gap-1">
-                      <Phone className="h-3.5 w-3.5 shrink-0 text-wedly-muted" aria-hidden="true" />
-                      <span className="truncate">{subRight}</span>
-                    </span>
+                    <span className="min-w-0 truncate">{subRight}</span>
                   ))}
                 <button
                   type="button"
@@ -231,8 +262,14 @@ export function MobileCardList({
                     } else if (col?.type === "number" && !isNaN(Number(v))) {
                       display = Number(v).toLocaleString() + (col.format === "currency" ? "원" : "");
                       rawValue = v as string | number | boolean;
-                    } else if ((col?.type === "date" || col?.type === "last_edited_time") && typeof v === "string") {
+                    } else if (
+                      (col?.type === "date" || col?.type === "datetime" || col?.type === "last_edited_time") &&
+                      typeof v === "string"
+                    ) {
                       display = formatDate(v);
+                      rawValue = v;
+                    } else if (col?.type === "person" && typeof v === "string") {
+                      display = personDisplayName(v);
                       rawValue = v;
                     } else {
                       display = String(v);
@@ -273,13 +310,13 @@ export function MobileCardList({
                         <span
                           key={n}
                           className={cn(
-                            "inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                            "inline-flex min-w-0 max-w-full items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold",
                             chipBg,
                             chipText,
                           )}
                         >
-                          <span className={cn("inline-block h-1.5 w-1.5 rounded-full", dotColor)} aria-hidden="true" />
-                          {n}
+                          <span className={cn("inline-block h-1.5 w-1.5 shrink-0 rounded-full", dotColor)} aria-hidden="true" />
+                          <span className="truncate">{n}</span>
                         </span>
                       ))}
                     </span>
@@ -298,7 +335,7 @@ export function MobileCardList({
                         <dt data-card-label="true" className="truncate text-wedly-hint text-wedly-muted">
                           {v.label}
                         </dt>
-                        <dd className="mt-0.5 min-w-0 break-keep text-wedly-sub font-semibold tabular-nums text-wedly-t1 [overflow-wrap:anywhere]">
+                        <dd className="mt-0.5 min-w-0 overflow-hidden break-keep text-wedly-sub font-semibold tabular-nums text-wedly-t1 [overflow-wrap:anywhere]">
                           {renderFieldValue ? renderFieldValue(v.col, v.rawValue, row) : renderLegacyValue(v)}
                         </dd>
                       </div>
