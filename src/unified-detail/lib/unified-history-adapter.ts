@@ -181,9 +181,20 @@ export function createUnifiedHistoryAdapter(opts: UnifiedHistoryAdapterOptions):
     if (lists.length === 0 && firstError) throw firstError.reason;
 
     const filter = getFilter();
-    const merged = mergedNow();
+    const ordered = orderedLists();
+    const merged = mergeDomainHistories(ordered);
+    // 읽기가 성공한 분야만 키로 담는다 — 일부 분야 읽기만 실패했을 때 못 읽은 분야의 쓰다 만 글을
+    // 「서버에 없다」로 잘못 판단해 입력칸에 되살려 두 번 올리는 일을 막는다.
+    const draftCheckTextsByScope: Record<string, string[]> = {};
+    for (const list of ordered) {
+      draftCheckTextsByScope[list.domain] = list.comments.map((c) => c.text);
+    }
     // 되살리기 대조는 분야 단추와 상관없이 읽은 분야의 글 전부로 한다 — 거른 목록만 주면 다른 분야에 이미 들어간 글을 또 되살린다.
-    const result: HistoryFetchResult = { comments: filterByDomain(merged, filter), draftCheckTexts: merged.map((c) => c.text) };
+    const result: HistoryFetchResult = {
+      comments: filterByDomain(merged, filter),
+      draftCheckTexts: merged.map((c) => c.text),
+      draftCheckTextsByScope,
+    };
     if (memo) {
       // 메모는 그 분야 것이라, 다른 분야 단추에서는 비워서 보여 준다.
       const shown = filter === ALL_DOMAIN_FILTER || filter === memo.domain;

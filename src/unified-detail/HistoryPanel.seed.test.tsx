@@ -49,15 +49,23 @@ async function render(
   addComment: HistoryPanelApi["addComment"] = async () => [],
 ) {
   const gate = deferred<UnifiedComment[]>();
+  const nextGate = deferred<UnifiedComment[]>();
+  let saved = false;
+  // 저장 전 첫 읽기(이름 확인 뒤 다시 만드는 어댑터 포함)는 gate 로 늦게 풀고,
+  // 저장이 끝난 뒤 버린 읽기를 다시 부르는 후속 읽기는 nextGate 로 분리한다.
   const api: HistoryPanelApi = {
-    loadComments: vi.fn(() => gate.promise),
-    addComment: vi.fn(addComment),
+    loadComments: vi.fn(() => (saved ? nextGate.promise : gate.promise)),
+    addComment: vi.fn(async (pageId, body) => {
+      const next = await addComment(pageId, body);
+      saved = true;
+      return next;
+    }),
     uploadImage: vi.fn(async () => ({ url: "/x.png" })),
   };
   await act(async () => {
     root.render(<HistoryPanel pageId="row-1" rowData={rowData} api={api} />);
   });
-  return { gate, api };
+  return { gate, nextGate, api };
 }
 /** 없으면 시험을 바로 실패시켜, 어디서 막혔는지 이름으로 알려 준다. */
 function must<T>(value: T | null | undefined, what: string): T {
