@@ -209,6 +209,17 @@ export interface UnifiedDetailAdapter {
   /** 분야 정산 API 기본 경로 — ERP: /api/unified-collab/section-settlement */
   sectionSettlementBase: string;
 
+  /**
+   * 분야(그룹)별로 숨길 하위 탭(선택). 키 = 분야 그룹 키(DomainGroup.key, 예: "labor-subsidy"),
+   * 값 = 그 분야에서 안 보여 줄 하위 탭 키 목록.
+   * 예) `{ "labor-subsidy": ["refund"] }` → 고용지원금 분야에서 「환불정보」 탭 단추만 사라진다.
+   * 탭 단추만 가린다 — 이미 저장된 값·자료는 지우지 않는다(다시 켜면 그대로 보인다).
+   * 숨긴 탭이 열려 있던 상태면 남은 첫 탭으로 옮겨 간다.
+   * 미지정(또는 빈 값·목록에 없는 분야)이면 아무것도 안 바뀐다.
+   * (main 6861e80 의 같은 옵션을 일루아 줄로 옮김 — NO.771 12/14 고용지원금 환불정보 숨김)
+   */
+  hiddenSubTabsByGroup?: Record<string, ReadonlyArray<"contract" | "settlement" | "refund" | "meetings">>;
+
   // ── Phase 1B-1c: 필드 옵션 번들 ──
 
   /** editors.tsx 가 필요한 옵션/색/헬퍼 번들 — FieldOptionsContext 에 주입됨 */

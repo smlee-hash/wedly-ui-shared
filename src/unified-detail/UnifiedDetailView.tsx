@@ -56,6 +56,29 @@ function isSubTabKey(v: string): v is SubTab {
   return v === "history" || v === "contract" || v === "settlement" || v === "refund" || v === "meetings" || v === "files";
 }
 
+/**
+ * 이 분야(그룹)에서 숨길 하위 탭 키 — 어댑터 `hiddenSubTabsByGroup` 옵트인.
+ * 미지정·빈 값·목록에 없는 분야면 [] (아무것도 안 바뀐다). 숨김은 탭 단추만 가리며 값은 지우지 않는다.
+ */
+export function groupHiddenSubTabs(
+  adapter: Pick<UnifiedDetailAdapter, "hiddenSubTabsByGroup">,
+  groupKey: string | null | undefined,
+): string[] {
+  if (!groupKey) return [];
+  const hidden = adapter.hiddenSubTabsByGroup?.[groupKey];
+  return hidden && hidden.length > 0 ? [...hidden] : [];
+}
+
+/**
+ * 3분할 오른쪽 줄 하위 탭 목록에서 숨길 키를 뺀다. 숨길 것이 없으면 받은 목록 그대로(같은 참조)를 돌려준다.
+ */
+export function filterRightSubTabs<T extends { key: string }>(
+  tabs: ReadonlyArray<T>,
+  hidden: ReadonlyArray<string>,
+): ReadonlyArray<T> {
+  return hidden.length > 0 ? tabs.filter((t) => !hidden.includes(t.key)) : tabs;
+}
+
 // saveOwnField 콜백 타입 — 내부 컴포넌트들이 공유
 type SaveOwnFieldFn = (entryId: string, key: string, value: string | number | boolean | null) => Promise<void>;
 
@@ -3141,7 +3164,10 @@ export default function UnifiedDetailView({
         adapter.components.sectionSubTabs?.[currentGroup.key],
       )
     : null;
-  const rightSubTabs = rightRailSubTabs(knownSubTabs);
+  // 어댑터가 이 분야에서 숨기라고 한 하위 탭(hiddenSubTabsByGroup) — 단추만 가리고 값은 지우지 않는다.
+  // 미지정이면 빈 목록이라 아래 거름이 같은 목록을 그대로 돌려준다(미지정 앱 불변).
+  const groupHidden = groupHiddenSubTabs(adapter, currentGroup?.key);
+  const rightSubTabs = filterRightSubTabs(rightRailSubTabs(knownSubTabs), groupHidden);
   // 목록을 모르는 그룹(어댑터 자기 패널 + sectionSubTabs 미제공)은 오른쪽 줄에 세부 탭이 하나도
   // 안 그려진다 → 히스토리·파일을 누르면 그 분야로 되돌아올 단추가 없어진다(2026-09-03 리뷰).
   // ERP 가 커스텀 DB 분야에 쓰는 방식 그대로, 그룹 이름 단추 하나를 대신 그린다.
@@ -3167,7 +3193,9 @@ export default function UnifiedDetailView({
     if (infoOnRight || customOnRight) {
       // 목록을 모르는 그룹(어댑터 자기 패널)은 rightSubTabs 가 비어 있다 — 그때는 지금 탭을 건드리지 않는다.
       if (infoOnRight && rightSubTabs.length > 0) {
-        setSubTab((cur) => (rightSubTabs.some((t) => t.key === cur) ? cur : ("contract" as SubTab)));
+        // 폴백은 거른 목록의 첫 탭 — 「계약정보」를 숨긴 분야는 다음 탭으로 열린다. 목록이 비면 예전 값("contract").
+        const fallbackSubTab = (rightSubTabs[0]?.key ?? "contract") as SubTab;
+        setSubTab((cur) => (rightSubTabs.some((t) => t.key === cur) ? cur : fallbackSubTab));
       }
       if (historyIntentRef.current) {
         historyIntentRef.current = false;
@@ -3443,7 +3471,7 @@ export default function UnifiedDetailView({
                               sectionSettlementBase={adapter.sectionSettlementBase}
                               adapter={adapter}
                               wideLayout
-                              hiddenSubTabs={["history", "files"]}
+                              hiddenSubTabs={["history", "files", ...groupHidden]}
                             />
                           );
                         })()}
@@ -3665,7 +3693,8 @@ export default function UnifiedDetailView({
                       wideLayout
                       // 오른쪽 줄이 패널의 실제 탭을 알 때만 패널 안 탭 줄을 숨긴다.
                       // 모르면(어댑터 자기 패널) 숨기지 않는다 — 숨기고 빈 목록을 그리면 탭이 통째로 사라진다.
-                      hiddenSubTabs={knownSubTabs ? ["history", "files"] : undefined}
+                      // 그룹 숨김(hiddenSubTabsByGroup)은 탭 목록을 몰라도 함께 넘긴다 — 비면 예전처럼 미전달.
+                      hiddenSubTabs={knownSubTabs ? ["history", "files", ...groupHidden] : groupHidden.length > 0 ? groupHidden : undefined}
                       hideSubTabBar={Boolean(knownSubTabs)}
                       omitHeader
                     />
@@ -4077,6 +4106,9 @@ export default function UnifiedDetailView({
                     ownTieredFieldsPath={adapter.ownTieredFieldsPath}
                     sectionSettlementBase={adapter.sectionSettlementBase}
                     adapter={adapter}
+                    // 그룹 숨김이 있을 때만 넘긴다 — 비면 prop 자체를 안 넘겨 기존 렌더를 그대로 둔다
+                    // (hiddenSubTabs 미전달이면 하위 패널이 폴백을 안 거는 설계).
+                    {...(groupHidden.length > 0 ? { hiddenSubTabs: groupHidden } : {})}
                   />
                 </div>
               )}
