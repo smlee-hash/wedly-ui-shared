@@ -8,7 +8,13 @@ import {
   filterCategory, operatorsFor, defaultOperator, genItemId, isValueNeeded, reorderItems,
 } from "./filter-items";
 
-export type FilterField = { key: string; label: string; type: ColumnDef["type"] | string };
+export type FilterField = {
+  key: string;
+  label: string;
+  type: ColumnDef["type"] | string;
+  /** 선택형 필터에서 빈 값('(미입력)') 선택지를 화면에 보여 줄 이름. 생략하면 '(미입력)'. */
+  emptyOptionLabel?: string;
+};
 
 export type FilterBarProps = {
   fields: FilterField[];
@@ -276,24 +282,28 @@ function ValueEditor({
     const base = getOptions(field.key);
     const opts = base.includes(EMPTY_OPTION_VALUE) ? base : [EMPTY_OPTION_VALUE, ...base];
     const selected = new Set(Array.isArray(item.value) ? item.value : []);
+    const emptyLabel = field.emptyOptionLabel?.trim() || EMPTY_OPTION_VALUE;
     return (
       <div className="max-h-40 overflow-y-auto rounded-lg border border-wedly-bd p-1">
         {opts.length === 0 && <div className="px-2 py-1 text-[12px] text-wedly-muted">선택지 없음</div>}
-        {opts.map((o) => (
-          <label key={o} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-[13px] hover:bg-wedly-bg-gray">
-            <input
-              type="checkbox"
-              className="shrink-0"
-              checked={selected.has(o)}
-              onChange={(e) => {
-                const next = new Set(selected);
-                if (e.target.checked) next.add(o); else next.delete(o);
-                onPatch({ value: [...next] });
-              }}
-            />
-            <span title={o} className={cn("min-w-0 truncate rounded px-1.5 py-0.5", getOptionColorClass?.(o))}>{o}</span>
-          </label>
-        ))}
+        {opts.map((o) => {
+          const displayLabel = o === EMPTY_OPTION_VALUE ? emptyLabel : o;
+          return (
+            <label key={o} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-[13px] hover:bg-wedly-bg-gray">
+              <input
+                type="checkbox"
+                className="shrink-0"
+                checked={selected.has(o)}
+                onChange={(e) => {
+                  const next = new Set(selected);
+                  if (e.target.checked) next.add(o); else next.delete(o);
+                  onPatch({ value: [...next] });
+                }}
+              />
+              <span title={displayLabel} className={cn("min-w-0 truncate rounded px-1.5 py-0.5", getOptionColorClass?.(o))}>{displayLabel}</span>
+            </label>
+          );
+        })}
       </div>
     );
   }
