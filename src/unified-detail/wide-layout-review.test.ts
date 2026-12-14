@@ -122,7 +122,10 @@ describe("[P1] 세부 탭은 단정하지 않고 패널의 실제 목록을 따�
 
   it("모르면 빈 배열 — 부르는 쪽이 패널 안 탭 줄을 살린다", () => {
     expect(rightRailSubTabs(null)).toEqual([]);
-    expect(src).toContain('hiddenSubTabs={knownSubTabs ? ["history", "files"] : undefined}');
+    // 목록을 몰라도 분야별 숨김(hiddenSubTabsByGroup)은 패널 안 탭 줄에 넘긴다 — 숨김이 없으면 예전처럼 undefined.
+    expect(src).toContain(
+      'hiddenSubTabs={knownSubTabs ? ["history", "files", ...groupHidden] : groupHidden.length > 0 ? groupHidden : undefined}',
+    );
     expect(src).toContain("hideSubTabBar={Boolean(knownSubTabs)}");
   });
 
