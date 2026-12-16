@@ -52,3 +52,14 @@ export function getStatusDotClass(status: string | null | undefined): string {
 
   return "bg-wedly-gold"; // 노랑 (그 외 값 있음)
 }
+
+/**
+ * 분야 탭·전체 영역 현황 점에 칠할 글자.
+ *
+ * 서버가 `dotStatus` 를 보내면(null 포함) 그 값을 쓰고, 안 보내면(옛 서버) 진행상태(`status`)를 쓴다.
+ * 진행상태 글자 표시(현황표 진행상태 칸)는 계속 `status` 를 쓴다 — 점 색만 분리한다.
+ * 예: 계약·정산·환불 차수가 모두 빈 분야는 서버가 `dotStatus: null` 을 보내 진행상태가 「계약완료」여도 회색.
+ */
+export function dotStatusOf(row: { status?: string | null; dotStatus?: string | null }): string | null | undefined {
+  return row.dotStatus !== undefined ? row.dotStatus : row.status;
+}
