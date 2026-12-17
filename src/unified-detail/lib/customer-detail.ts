@@ -18,6 +18,8 @@ export type DomainRowLite = {
   domainLabel: string;
   entryId: string;
   status?: string;   // 진행상태 — API 응답 CustomerDomainRow.status 매핑
+  /** 탭·현황표 점 색 전용 — 서버가 주면(null 포함) 점은 이 값으로 칠한다(dotStatusOf). 안 주면 status. */
+  dotStatus?: string | null;
   partner?: string;  // 담당 파트너 — API 응답 CustomerDomainRow.partner 매핑
   row: Record<string, unknown>;
 };
