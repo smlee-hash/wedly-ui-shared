@@ -11,7 +11,7 @@ import {
 import { makePersistError, failureReason, saveFailureMessage, loadFailureMessage, failureFromResponse } from "../lib/persist-failure";
 import { DetailLoadStateProvider } from "./detail-load-state";
 import { DOMAIN_GROUPS, type DomainGroup } from "./lib/domain-config";
-import { getStatusDotClass } from "./lib/status-dot";
+import { dotStatusOf, getStatusDotClass } from "./lib/status-dot";
 import { normalizeBizno } from "./lib/secstore";
 import HistoryPanel, { type HistoryPanelApi } from "./HistoryPanel";
 import { FieldOptionsProvider } from "./field-options-context";
@@ -118,9 +118,10 @@ function fmtDate(s: string | null): string {
 // ─────────────────────────────────────────────────────────────────────────────
 // StatusDot — 상태별 색점 (하이브 UnifiedView.tsx StatusDot 과 동일)
 // ─────────────────────────────────────────────────────────────────────────────
-function StatusDot({ status }: { status: string | null | undefined }) {
+// title 을 주면 마우스를 올렸을 때 그 글자(진행상태)를 보여 준다 — 점 색 글자(dotStatus)와 따로(42c7 12/15).
+function StatusDot({ status, title }: { status: string | null | undefined; title?: string | null }) {
   const cls = getStatusDotClass(status ?? null);
-  return <span className={`w-2 h-2 rounded-full inline-block flex-shrink-0 ${cls}`} title={status ?? undefined} />;
+  return <span className={`w-2 h-2 rounded-full inline-block flex-shrink-0 ${cls}`} title={(title === undefined ? status : title) ?? undefined} />;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2056,6 +2057,8 @@ function BasicInfoPanel({
                 {orderedGroups.map((group) => {
                   const rows = rowsOfGroup(detail, group);
                   const status = firstNonEmpty(rows, (r) => r.status ?? null);
+                  // 점 색은 진행상태 글자와 따로 — 계약·정산·환불 차수 값이 없는 분야는 서버가 회색으로 보낸다(dotStatusOf).
+                  const dot = firstNonEmpty(rows, dotStatusOf);
                   const partner = firstNonEmpty(rows, (r) => r.partner ?? null);
                   let keyDate: string | null = null;
                   for (const r of rows) {
@@ -2069,7 +2072,7 @@ function BasicInfoPanel({
                     <tr key={group.key} className="hover:bg-wedly-bg-gray/30">
                       <td className="px-3 py-2.5 font-medium text-wedly-navy">
                         <span className="inline-flex items-center gap-1.5">
-                          <StatusDot status={status} />
+                          <StatusDot status={dot} title={status} />
                           {group.label}
                         </span>
                       </td>
@@ -3143,7 +3146,8 @@ export default function UnifiedDetailView({
             {/* 분야 그룹 탭 — 저장된 순서·이름 반영. 관리자 편집 모드면 순서(◀▶)·이름 변경. */}
             {(isAdmin && topTabEditMode ? shownGroups : visibleGroups).map((group, gi) => {
               const rows = rowsOfGroup(detail, group);
-              const status = firstNonEmpty(rows, (r) => r.status ?? null);
+              const dot = firstNonEmpty(rows, dotStatusOf); // 점 색 — 차수 값 없는 분야는 회색
+              const status = firstNonEmpty(rows, (r) => r.status ?? null); // 마우스 올림 글자는 진행상태
               const hasData = rows.length > 0;
               const active = activeTab === group.key;
               if (isAdmin && topTabEditMode) {
@@ -3180,7 +3184,7 @@ export default function UnifiedDetailView({
                       : "text-wedly-t2 hover:bg-wedly-bg-gray hover:text-wedly-t2"
                   }`}
                 >
-                  <StatusDot status={hasData ? status : undefined} />
+                  <StatusDot status={hasData ? dot : undefined} title={hasData ? status : undefined} />
                   {group.label}
                 </button>
               );
