@@ -160,6 +160,15 @@ describe("ReportRegenerateControl — 남은 횟수와 잠금", () => {
     expect(view.text()).not.toContain("오늘 남은 횟수");
   });
 
+  it("limit 이 0 이하면 하루 제한 없음으로 보고 남은 횟수를 숨기며 단추를 잠그지 않는다", async () => {
+    const load = vi.fn(async () => makeStatus({ limit: 0, used: 5, remaining: 0 }));
+    const view = await mount({ load, start: vi.fn() });
+
+    expect(view.button().disabled).toBe(false);
+    expect(view.text()).not.toContain("오늘 남은 횟수");
+    expect(view.text()).not.toContain("모두 사용");
+  });
+
   it("상태를 읽지 못하면 붉은 안내를 보여 주고, 다시 읽기로 복구한다", async () => {
     const load = vi
       .fn<RegenAdapter["load"]>()
