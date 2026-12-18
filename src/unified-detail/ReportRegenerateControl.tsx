@@ -203,8 +203,9 @@ export function useReportRegenerate({
 
   if (!enabled) return null;
 
+  const hasLimit = status != null && status.limit > 0;
   const locked =
-    loading || starting || status == null || status.running != null || status.remaining <= 0 || status.disabledReason != null;
+    loading || starting || status == null || status.running != null || (hasLimit && status.remaining <= 0) || status.disabledReason != null;
 
   const handleStart = async () => {
     const currentAdapter = adapterRef.current;
@@ -241,7 +242,7 @@ export function useReportRegenerate({
     const minutes = Number.isFinite(startedMs) ? Math.max(0, Math.floor((nowMs - startedMs) / 60000)) : null;
     runningText = minutes == null ? running.phaseLabel : `${running.phaseLabel} — ${minutes === 0 ? "방금 시작" : `${minutes}분 지남`}`;
   }
-  const limitReached = status != null && status.running == null && status.remaining <= 0;
+  const limitReached = hasLimit && status.running == null && status.remaining <= 0;
 
   return {
     status,
@@ -295,7 +296,7 @@ export function ReportRegenMeta({ state }: { state: ReportRegenerateState }) {
   const { status, loading, showLogs, setShowLogs } = state;
   // 막힌 까닭이 있으면 남은 횟수를 빼고 까닭만 보인다 — 「2/2」가 함께 있으면 쓸 수 있는 것처럼 읽힌다.
   // 단추 잠금(locked)과 같은 판정(!= null)이라 빈 글자 까닭으로 잠겨도 횟수가 남지 않는다.
-  const showRemaining = status != null && status.disabledReason == null;
+  const showRemaining = status != null && status.limit > 0 && status.disabledReason == null;
   const showLogsToggle = status != null;
   if (!showRemaining && !loading && !showLogsToggle) return null;
 
