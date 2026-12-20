@@ -71,8 +71,53 @@ describe("입력칸 높이", () => {
     const el = textarea();
     expect(el.rows).toBe(2);
     expect(el.classList.contains("min-h-[96px]")).toBe(false);
-    expect(el.classList.contains("focus:min-h-[96px]")).toBe(true);
     expect(el.classList.contains("max-h-[min(320px,35vh)]")).toBe(true);
+    await act(async () => el.focus());
+    expect(el.classList.contains("min-h-[96px]")).toBe(true);
+    // 작성칸 밖으로 초점이 빠지면 다시 2줄
+    await act(async () => el.blur());
+    expect(el.classList.contains("min-h-[96px]")).toBe(false);
+  });
+
+  // 두 리뷰가 찾은 막는 결함: 누른 입력칸에 글을 쓰고 「등록」을 마우스로 누르면 mousedown 에 초점이 빠져 입력칸이 2줄로 줄고,
+  // 단추가 38px 위로 밀려 mouseup 이 단추 밖에 떨어진다 — click 이 사라져 글이 저장되지 않았다.
+  it("「등록」 단추는 눌러도 입력칸 초점을 빼앗지 않는다", async () => {
+    await render();
+    const button = [...container.querySelectorAll("button")].find((b) => b.textContent === "등록")!;
+    const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    await act(async () => {
+      button.dispatchEvent(down);
+    });
+    expect(down.defaultPrevented).toBe(true);
+  });
+
+  it("작성칸 안을 누르는 중에는 줄이지 않고, 클릭이 끝난 뒤 초점이 밖이면 줄인다", async () => {
+    await render({ composerExtra: <input type="checkbox" aria-label="통화 예약" /> });
+    const el = textarea();
+    await act(async () => el.focus());
+    const checkbox = container.querySelector('input[aria-label="통화 예약"]') as HTMLInputElement;
+    // 통화 예약 칸을 누르는 중 — Safari 처럼 체크칸이 초점을 받지 않아 초점이 body 로 빠져도 그대로 둔다.
+    await act(async () => {
+      checkbox.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      el.blur();
+    });
+    expect(el.classList.contains("min-h-[96px]")).toBe(true);
+    await act(async () => {
+      window.dispatchEvent(new Event("pointerup"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(el.classList.contains("min-h-[96px]")).toBe(false);
+  });
+
+  it("초점이 작성칸 안 다른 칸으로 옮겨 가면 96px 그대로, 작성칸 밖으로 나가면 2줄", async () => {
+    await render({ composerTop: <select aria-label="기록할 곳"><option>정부지원금</option></select> });
+    const el = textarea();
+    const select = container.querySelector('select[aria-label="기록할 곳"]') as HTMLSelectElement;
+    await act(async () => el.focus());
+    await act(async () => select.focus());
+    expect(el.classList.contains("min-h-[96px]")).toBe(true);
+    await act(async () => select.blur());
+    expect(el.classList.contains("min-h-[96px]")).toBe(false);
   });
 
   it("글이 길어지면 글 높이만큼 커지고, 비우면 다시 2줄 높이로 돌아간다", async () => {
@@ -90,7 +135,7 @@ describe("입력칸 높이", () => {
   it("누른 채 글을 쳐도 높이가 96px 쪽으로 굳지 않는다 — 초점을 빼면 다시 2줄", async () => {
     await render();
     const el = textarea();
-    // 실제 브라우저: 누른 상태(focus:min-h-[96px])에서 height:auto 로 재면 scrollHeight 가 최소 높이(94)로 나온다.
+    // 실제 브라우저: 누른 상태(min-h-[96px])에서 height:auto 로 재면 scrollHeight 가 최소 높이(94)로 나온다.
     // 재는 동안 최소 높이를 끄면(인라인 min-height 0) 글 높이(58)가 나온다.
     Object.defineProperty(HTMLTextAreaElement.prototype, "scrollHeight", {
       configurable: true,

@@ -426,6 +426,43 @@ export function HistoryPanel({
   const editTextareaRef = useRef<HTMLTextAreaElement>(null);
   useAutoResizeTextarea(textareaRef, draft);
   useAutoResizeTextarea(editTextareaRef, editDraft);
+  // 입력칸은 평소 2줄, 누르면 96px(노션 43a7b6a9). 초점이 빠지는 순간 바로 줄이면 작성칸 안 단추(「등록」·앱이 끼운 통화 예약 칸)가
+  // mousedown 과 mouseup 사이에 위로 밀려 mouseup 이 단추 밖에 떨어지고 클릭이 사라진다(글이 저장되지 않는다).
+  // 그래서 초점이 작성칸 안에서 옮겨 가면 그대로 두고, 작성칸 안을 누르는 중이면 클릭이 끝난 다음 차례에 줄인다.
+  const composerRef = useRef<HTMLDivElement>(null);
+  const [inputTall, setInputTall] = useState(false);
+  const composerPressRef = useRef(false);
+  const collapseAfterPressRef = useRef(false);
+  const collapseInputUnlessFocusedInside = useCallback(() => {
+    const composer = composerRef.current;
+    if (composer && composer.contains(document.activeElement)) return;
+    setInputTall(false);
+  }, []);
+  const markComposerPress = useCallback(() => {
+    composerPressRef.current = true;
+    const release = () => {
+      window.removeEventListener("pointerup", release, true);
+      window.removeEventListener("pointercancel", release, true);
+      // click 은 pointerup 과 같은 차례에 뒤따른다 — 다음 차례에 줄여야 클릭이 제자리에서 끝난다.
+      window.setTimeout(() => {
+        composerPressRef.current = false;
+        if (!collapseAfterPressRef.current) return;
+        collapseAfterPressRef.current = false;
+        collapseInputUnlessFocusedInside();
+      }, 0);
+    };
+    window.addEventListener("pointerup", release, true);
+    window.addEventListener("pointercancel", release, true);
+  }, [collapseInputUnlessFocusedInside]);
+  const handleComposerBlur = useCallback((e: React.FocusEvent<HTMLDivElement>) => {
+    const next = e.relatedTarget;
+    if (next instanceof Node && e.currentTarget.contains(next)) return;
+    if (composerPressRef.current) {
+      collapseAfterPressRef.current = true;
+      return;
+    }
+    setInputTall(false);
+  }, []);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   // R9 — image paste state
@@ -1650,7 +1687,13 @@ export function HistoryPanel({
       {/* 작성칸은 줄어들 수 있다(min-h-0) — 자리가 모자라면 아래 앱 칸(composerExtra)부터 스크롤되고 입력칸 줄은 그대로다(노션 43a7b6a9). */}
       {/* 그래도 모자라면(낮은 화면·긴 글·이미지) 작성칸 전체가 스크롤된다 — 「등록」 단추가 창 밖으로 잘리지 않게. */}
       {!locked && (
-      <div className="flex min-h-0 flex-col overflow-y-auto border-t border-wedly-bd/60 px-4 py-3" data-history-composer="">
+      <div
+        ref={composerRef}
+        className="flex min-h-0 flex-col overflow-y-auto border-t border-wedly-bd/60 px-4 py-3"
+        data-history-composer=""
+        onPointerDownCapture={markComposerPress}
+        onBlur={handleComposerBlur}
+      >
         {/* 합친 히스토리의 「기록할 곳」 고르기 줄 — 작성칸 맨 위(붙여넣은 이미지·입력칸보다 위) */}
         {composerTop !== null && composerTop !== undefined && (
           <div className="mb-2 shrink-0" data-history-composer-top="">{composerTop}</div>
@@ -1733,10 +1776,16 @@ export function HistoryPanel({
                   : "히스토리를 입력하세요... (Enter로 등록)")
             }
             rows={2}
+            onFocus={() => setInputTall(true)}
             // 평소 2줄(글 높이는 useAutoResizeTextarea 가 맞춘다), 누르면 96px — 늘 96px 이면 목록 자리를 뺏는다(노션 43a7b6a9).
-            className="flex-1 px-3 py-2 text-[16px] sm:text-[13px] border border-wedly-bd rounded-lg resize-none outline-none focus:ring-2 focus:ring-wedly-accent/20 focus:border-wedly-accent focus:min-h-[96px] max-h-[min(320px,35vh)] leading-relaxed overflow-y-auto"
+            className={cn(
+              "flex-1 px-3 py-2 text-[16px] sm:text-[13px] border border-wedly-bd rounded-lg resize-none outline-none focus:ring-2 focus:ring-wedly-accent/20 focus:border-wedly-accent max-h-[min(320px,35vh)] leading-relaxed overflow-y-auto",
+              inputTall && "min-h-[96px]",
+            )}
           />
           <button
+            // 누르는 순간 입력칸 초점을 빼앗지 않는다 — 초점이 빠져 입력칸이 줄면 단추가 위로 밀려 클릭이 빗나간다.
+            onMouseDown={(e) => e.preventDefault()}
             onClick={handleSend}
             // R9: allow send when image present even if draft empty
             // 대조가 끝나기 전에 등록하면 담아 둔 글을 덮거나 지우므로 등록도 막는다.
