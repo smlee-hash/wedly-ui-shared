@@ -83,6 +83,8 @@ describe("입력칸 높이", () => {
   // 단추가 38px 위로 밀려 mouseup 이 단추 밖에 떨어진다 — click 이 사라져 글이 저장되지 않았다.
   it("「등록」 단추는 눌러도 입력칸 초점을 빼앗지 않는다", async () => {
     await render();
+    // 빈 칸이면 단추가 꺼져 있어 누를 일이 없다 — 글을 쓴 상태에서 본다.
+    await typeInto(textarea(), "통화 완료");
     const button = [...container.querySelectorAll("button")].find((b) => b.textContent === "등록")!;
     const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
     await act(async () => {
