@@ -104,9 +104,10 @@ const FILTER_BUTTON_IDLE = " border-wedly-bd bg-white text-wedly-t2 hover:bg-wed
 const TOAST_MS = 2200;
 /**
  * 히스토리 목록이 줄어들 수 있는 가장 작은 높이 — 짧은 기록 5건 안팎이 보이는 높이(노션 43a7b6a9 「적어도 5줄」).
- * 화면이 낮으면 화면 높이의 40%까지만 잡아 작성칸이 창 밖으로 밀리지 않게 한다. 모자란 자리는 작성칸 아래 앱 칸이 스크롤로 낸다.
+ * 화면이 낮으면 화면 높이의 40%, 그리고 창 머리·탭·필터·작성칸(누른 입력칸 포함)을 뺀 높이(100vh − 410px)까지만 잡아
+ * 작성칸이 창 밖으로 밀리지 않게 한다. 모자란 자리는 작성칸 아래 앱 칸, 그다음 작성칸 전체가 스크롤로 낸다.
  */
-export const HISTORY_LIST_MIN_HEIGHT = "min(320px, 40vh)";
+export const HISTORY_LIST_MIN_HEIGHT = "min(320px, 40vh, calc(100vh - 410px))";
 const EDIT_TOAST = "고친 내용을 저장했습니다.";
 const DELETE_FALLBACK_MESSAGE = "이 기록을 지웁니다. 지운 기록은 되돌릴 수 없습니다.";
 const KAKAO_UNAVAILABLE_MESSAGE = "이 기록은 카톡 보고문을 만들 수 없습니다.";

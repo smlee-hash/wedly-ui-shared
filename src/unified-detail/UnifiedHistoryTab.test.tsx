@@ -439,10 +439,10 @@ describe("UnifiedHistoryTab — 기록할 곳", () => {
 
 describe("UnifiedHistoryTab — 목록 자리", () => {
   // 노션 43a7b6a9 — 높이가 정해진 히스토리 탭에서 작성칸이 목록을 1줄 남짓으로 누르지 않게 목록 최소 높이를 건다.
-  it("목록에 최소 높이(짧은 기록 5건 안팎, 낮은 화면은 화면 높이의 40%)를 건다", async () => {
+  it("목록에 최소 높이(짧은 기록 5건 안팎, 낮은 화면은 화면 높이의 40%·작성칸 몫을 뺀 높이)를 건다", async () => {
     const set = makeSet();
     await render(set.sources, { contextDomain: "gov" });
-    expect(HISTORY_LIST_MIN_HEIGHT).toBe("min(320px, 40vh)");
+    expect(HISTORY_LIST_MIN_HEIGHT).toBe("min(320px, 40vh, calc(100vh - 410px))");
     const list = must(q("div.overflow-y-auto.space-y-4"), "히스토리 목록") as HTMLDivElement;
     expect(list.style.minHeight).toBe(HISTORY_LIST_MIN_HEIGHT);
   });
