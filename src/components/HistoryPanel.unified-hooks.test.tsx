@@ -285,7 +285,8 @@ describe("HistoryPanel — 합친 히스토리용 선택 속성", () => {
     await render(s.adapter, { composerTop: <span>기록할 곳: 영업</span> });
 
     const wrap = must(q("[data-history-composer-top]"), "작성칸 위 자리");
-    expect(wrap.className).toBe("mb-2");
+    // shrink-0 — 자리가 모자라도 「기록할 곳」 줄은 줄지 않는다(줄어드는 것은 앱이 끼운 아래 칸뿐, 노션 43a7b6a9).
+    expect(wrap.className).toBe("mb-2 shrink-0");
     expect(wrap.textContent).toBe("기록할 곳: 영업");
     expect(wrap.compareDocumentPosition(composerTextarea())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(wrap.parentElement?.firstElementChild).toBe(wrap); // 작성칸 상자 맨 위
