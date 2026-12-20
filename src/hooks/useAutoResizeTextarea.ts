@@ -7,6 +7,7 @@ import { useLayoutEffect, type RefObject } from "react";
  * 최소 높이는 CSS min-h-[..] 가 담당(빈 칸도 기본 높이 유지), 확장 상한은 maxHeight.
  * 재는 동안만 최소 높이를 끈다 — 누른 동안만 걸리는 focus:min-h-[..] 가 scrollHeight 에 섞여
  * 인라인 높이로 굳으면, 초점을 빼도 평소 높이로 줄지 않는다(노션 43a7b6a9).
+ * 숨은 칸(display:none)은 잴 수 없어 scrollHeight 가 0 이다 — 그때는 인라인 높이를 비워 rows 높이를 쓴다.
  */
 export function useAutoResizeTextarea(
   ref: RefObject<HTMLTextAreaElement | null>,
@@ -21,6 +22,6 @@ export function useAutoResizeTextarea(
     el.style.height = "auto";
     const contentHeight = el.scrollHeight;
     el.style.minHeight = prevMinHeight;
-    el.style.height = `${Math.min(contentHeight, maxHeight)}px`;
+    el.style.height = contentHeight > 0 ? `${Math.min(contentHeight, maxHeight)}px` : "";
   }, [ref, value, maxHeight]);
 }

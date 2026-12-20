@@ -103,6 +103,16 @@ describe("입력칸 높이", () => {
     // 잰 뒤에는 CSS 최소 높이(누른 동안 96px)가 다시 걸리게 인라인 값을 남기지 않는다.
     expect(el.style.minHeight).toBe("");
   });
+
+  it("숨은 칸(잴 수 없어 높이 0)에서는 인라인 높이를 비워 0px 로 찌그러지지 않는다", async () => {
+    await render();
+    fakeScrollHeight = 150;
+    await typeInto(textarea(), "첫 줄\n둘째 줄\n셋째 줄");
+    expect(textarea().style.height).toBe("150px");
+    fakeScrollHeight = 0;
+    await typeInto(textarea(), "숨은 동안 되살린 글");
+    expect(textarea().style.height).toBe("");
+  });
 });
 
 describe("작성칸이 목록 자리를 뺏지 않기", () => {
@@ -116,6 +126,8 @@ describe("작성칸이 목록 자리를 뺏지 않기", () => {
     expect(composer.contains(extra)).toBe(true);
     expect(composer.classList.contains("min-h-0")).toBe(true);
     expect(composer.classList.contains("flex-col")).toBe(true);
+    // 앱 칸을 다 줄여도 모자라면(낮은 화면·긴 글·이미지) 작성칸 전체가 스크롤된다 — 「등록」이 창 밖으로 잘리지 않게.
+    expect(composer.classList.contains("overflow-y-auto")).toBe(true);
     // 입력칸 줄은 줄어들지 않는다 — 줄어드는 것은 앱이 끼운 칸뿐이다.
     expect((textarea().parentElement as HTMLDivElement).classList.contains("shrink-0")).toBe(true);
   });

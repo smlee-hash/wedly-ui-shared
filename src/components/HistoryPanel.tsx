@@ -1364,9 +1364,10 @@ export function HistoryPanel({
       )}
 
       {/* Composer — readOnly(보기전용)이면 작성칸 숨김 (노션 3867b6a9·하이브 정부지원금) */}
-      {/* 작성칸은 줄어들 수 있다(min-h-0) — 자리가 모자라면 아래 앱 칸(composerExtra)만 스크롤되고 입력칸 줄은 그대로다(노션 43a7b6a9). */}
+      {/* 작성칸은 줄어들 수 있다(min-h-0) — 자리가 모자라면 아래 앱 칸(composerExtra)부터 스크롤되고 입력칸 줄은 그대로다(노션 43a7b6a9). */}
+      {/* 그래도 모자라면(낮은 화면·긴 글·이미지) 작성칸 전체가 스크롤된다 — 「등록」 단추가 창 밖으로 잘리지 않게. */}
       {!locked && (
-      <div className="flex min-h-0 flex-col border-t border-wedly-bd/60 px-4 py-3" data-history-composer="">
+      <div className="flex min-h-0 flex-col overflow-y-auto border-t border-wedly-bd/60 px-4 py-3" data-history-composer="">
         {/* 합친 히스토리의 「기록할 곳」 고르기 줄 — 작성칸 맨 위(붙여넣은 이미지·입력칸보다 위) */}
         {composerTop !== null && composerTop !== undefined && (
           <div className="mb-2 shrink-0" data-history-composer-top="">{composerTop}</div>
