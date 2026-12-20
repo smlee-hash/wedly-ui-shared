@@ -90,22 +90,109 @@ describe("입력칸 높이", () => {
     expect(down.defaultPrevented).toBe(true);
   });
 
-  it("작성칸 안을 누르는 중에는 줄이지 않고, 클릭이 끝난 뒤 초점이 밖이면 줄인다", async () => {
+  it("누르는 중에는 줄이지 않고, 클릭이 끝난 다음 차례에 초점이 밖이면 줄인다", async () => {
     await render();
     const el = textarea();
     await act(async () => el.focus());
-    const button = [...container.querySelectorAll("button")].find((b) => b.textContent === "등록")!;
+    const composer = container.querySelector("[data-history-composer]") as HTMLDivElement;
     // 작성칸 안을 누르는 중 — 초점이 body 로 빠져도 클릭이 끝날 때까지 그대로 둔다.
     await act(async () => {
-      button.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      composer.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
       el.blur();
     });
     expect(el.classList.contains("min-h-[96px]")).toBe(true);
     await act(async () => {
-      window.dispatchEvent(new Event("pointerup"));
+      composer.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, button: 0 }));
+      composer.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+    });
+    // 클릭 처리 중에는 아직 그대로(단추가 제자리에서 클릭을 받는다)
+    expect(el.classList.contains("min-h-[96px]")).toBe(true);
+    await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(el.classList.contains("min-h-[96px]")).toBe(false);
+  });
+
+  it("OS 메뉴처럼 pointerup 이 안 와도 고른 뒤(change) 줄인다", async () => {
+    await render();
+    const el = textarea();
+    await act(async () => el.focus());
+    const composer = container.querySelector("[data-history-composer]") as HTMLDivElement;
+    await act(async () => {
+      composer.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+      el.blur();
+    });
+    expect(el.classList.contains("min-h-[96px]")).toBe(true);
+    await act(async () => {
+      composer.dispatchEvent(new Event("change", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(el.classList.contains("min-h-[96px]")).toBe(false);
+  });
+
+  it("끝 신호가 하나도 안 와도 1초 뒤에는 줄인다", async () => {
+    await render();
+    const el = textarea();
+    await act(async () => el.focus());
+    await act(async () => {
+      el.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+      el.blur();
+    });
+    expect(el.classList.contains("min-h-[96px]")).toBe(true);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+    });
+    expect(el.classList.contains("min-h-[96px]")).toBe(false);
+  });
+
+  it("우클릭은 누름으로 세지 않는다 — 메뉴를 닫고 Tab 으로 나가면 바로 줄인다", async () => {
+    await render();
+    const el = textarea();
+    await act(async () => el.focus());
+    await act(async () => {
+      el.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 2 }));
+      el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, button: 2 }));
+      el.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Tab" }));
+      el.blur();
+    });
+    expect(el.classList.contains("min-h-[96px]")).toBe(false);
+  });
+
+  it("작성칸이 잠겼다 풀리면 96px 가 남지 않는다", async () => {
+    await render();
+    await act(async () => textarea().focus());
+    expect(textarea().classList.contains("min-h-[96px]")).toBe(true);
+    await render({ readOnly: true });
+    expect(container.querySelector("textarea")).toBeNull();
+    await render({ readOnly: false });
+    expect(textarea().classList.contains("min-h-[96px]")).toBe(false);
+  });
+
+  it("커져 있는 동안만 창에 귀를 달고, 줄거나 사라지면 뗀다", async () => {
+    const added: string[] = [];
+    const removed: string[] = [];
+    const add = window.addEventListener.bind(window);
+    const remove = window.removeEventListener.bind(window);
+    window.addEventListener = ((type: string, fn: EventListener, opts?: boolean | AddEventListenerOptions) => {
+      added.push(type);
+      add(type, fn, opts);
+    }) as typeof window.addEventListener;
+    window.removeEventListener = ((type: string, fn: EventListener, opts?: boolean | EventListenerOptions) => {
+      removed.push(type);
+      remove(type, fn, opts);
+    }) as typeof window.removeEventListener;
+    try {
+      await render();
+      await act(async () => textarea().focus());
+      expect(added.filter((t) => t === "pointerdown")).toHaveLength(1);
+      await act(async () => root.unmount());
+      expect(removed.filter((t) => t === "pointerdown")).toHaveLength(1);
+      expect(removed.filter((t) => t === "keyup")).toHaveLength(1);
+    } finally {
+      window.addEventListener = add;
+      window.removeEventListener = remove;
+      root = createRoot(container);
+    }
   });
 
   it("초점이 작성칸 안 다른 칸으로 옮겨 가면 96px 그대로, 작성칸 밖으로 나가면 2줄", async () => {
