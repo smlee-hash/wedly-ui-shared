@@ -426,6 +426,76 @@ export function HistoryPanel({
   const editTextareaRef = useRef<HTMLTextAreaElement>(null);
   useAutoResizeTextarea(textareaRef, draft);
   useAutoResizeTextarea(editTextareaRef, editDraft);
+  // 입력칸은 평소 2줄, 누르면 96px(노션 43a7b6a9). 초점이 빠지는 순간 바로 줄이면 누르던 단추(「등록」·통화 예약 칸·작성칸 아래 칸)가
+  // mousedown 과 mouseup 사이에 위로 밀려 mouseup 이 단추 밖에 떨어지고 클릭이 사라진다(글이 저장되지 않는다).
+  // 그래서 초점이 작성칸 안에서 옮겨 가면 그대로 두고, 누르는 중이면 그 클릭이 끝난 다음 차례에 초점 자리를 보고 줄인다.
+  // 초점 받은 단추가 사라지는 것처럼 blur 없이 초점이 빠지는 경우도 있어, 커져 있는 동안은 클릭·고르기·키 입력이 끝날 때마다 다시 본다.
+  const composerRef = useRef<HTMLDivElement>(null);
+  const [inputTall, setInputTall] = useState(false);
+  const pressingRef = useRef(false);
+  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const settleInputHeight = useCallback(() => {
+    settleTimerRef.current = null;
+    pressingRef.current = false;
+    const composer = composerRef.current;
+    if (composer && composer.contains(document.activeElement)) return;
+    setInputTall(false);
+  }, []);
+  const settleInputHeightLater = useCallback(
+    (ms: number) => {
+      if (settleTimerRef.current !== null) clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = setTimeout(settleInputHeight, ms);
+    },
+    [settleInputHeight],
+  );
+  useEffect(() => {
+    if (!inputTall) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      if (settleTimerRef.current !== null) clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = null;
+      pressingRef.current = true;
+    };
+    // click 은 pointerup 과 같은 차례에 뒤따른다 — 다음 차례에 봐야 클릭이 제자리에서 끝난다. click 이 안 오면(끌기) 조금 뒤에 본다.
+    const onPointerUp = () => {
+      if (pressingRef.current) settleInputHeightLater(400);
+    };
+    const onDone = () => settleInputHeightLater(0);
+    const onKeyDown = () => {
+      pressingRef.current = false;
+    };
+    // 고르기 칸 메뉴·우클릭 메뉴는 pointerup 을 삼킨다 — 고른 뒤(change)·메뉴(contextmenu)·키 입력 뒤(keyup)에도 본다.
+    const listeners: [string, EventListener][] = [
+      ["pointerdown", onPointerDown as EventListener],
+      ["pointerup", onPointerUp],
+      ["pointercancel", onPointerUp],
+      ["click", onDone],
+      ["change", onDone],
+      ["contextmenu", onDone],
+      ["keydown", onKeyDown],
+      ["keyup", onDone],
+    ];
+    for (const [type, fn] of listeners) window.addEventListener(type, fn, true);
+    return () => {
+      for (const [type, fn] of listeners) window.removeEventListener(type, fn, true);
+      if (settleTimerRef.current !== null) clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = null;
+      pressingRef.current = false;
+    };
+  }, [inputTall, settleInputHeightLater]);
+  const handleComposerBlur = useCallback(
+    (e: React.FocusEvent<HTMLDivElement>) => {
+      const next = e.relatedTarget;
+      if (next instanceof Node && e.currentTarget.contains(next)) return;
+      // 누르는 중이면 클릭이 끝난 뒤 본다 — 끝 신호가 안 와도(OS 메뉴가 삼킴) 1초 뒤에는 본다.
+      if (pressingRef.current) {
+        settleInputHeightLater(1000);
+        return;
+      }
+      setInputTall(false);
+    },
+    [settleInputHeightLater],
+  );
   const bottomRef = useRef<HTMLDivElement>(null);
 
   // R9 — image paste state
@@ -464,6 +534,10 @@ export function HistoryPanel({
   //  ★단, 이미 제대로 불러온 적이 있으면(자동 새로고침이 잠깐 실패한 것) 잠그지 않는다.
   const lockedByLoadError = loadError !== null || (selfLoadError !== null && !everLoaded);
   const locked = readOnly || lockedByLoadError;
+  // 작성칸이 잠겨 사라지면 입력칸도 blur 없이 사라진다 — 다시 열릴 때 초점 없이 96px 로 남지 않게 비운다.
+  useEffect(() => {
+    if (locked) setInputTall(false);
+  }, [locked]);
 
   // ─── 히스토리 수정·삭제 동작 ───
   // R7: use canEditOrDelete from core
@@ -1650,7 +1724,12 @@ export function HistoryPanel({
       {/* 작성칸은 줄어들 수 있다(min-h-0) — 자리가 모자라면 아래 앱 칸(composerExtra)부터 스크롤되고 입력칸 줄은 그대로다(노션 43a7b6a9). */}
       {/* 그래도 모자라면(낮은 화면·긴 글·이미지) 작성칸 전체가 스크롤된다 — 「등록」 단추가 창 밖으로 잘리지 않게. */}
       {!locked && (
-      <div className="flex min-h-0 flex-col overflow-y-auto border-t border-wedly-bd/60 px-4 py-3" data-history-composer="">
+      <div
+        ref={composerRef}
+        className="flex min-h-0 flex-col overflow-y-auto border-t border-wedly-bd/60 px-4 py-3"
+        data-history-composer=""
+        onBlur={handleComposerBlur}
+      >
         {/* 합친 히스토리의 「기록할 곳」 고르기 줄 — 작성칸 맨 위(붙여넣은 이미지·입력칸보다 위) */}
         {composerTop !== null && composerTop !== undefined && (
           <div className="mb-2 shrink-0" data-history-composer-top="">{composerTop}</div>
@@ -1733,10 +1812,16 @@ export function HistoryPanel({
                   : "히스토리를 입력하세요... (Enter로 등록)")
             }
             rows={2}
+            onFocus={() => setInputTall(true)}
             // 평소 2줄(글 높이는 useAutoResizeTextarea 가 맞춘다), 누르면 96px — 늘 96px 이면 목록 자리를 뺏는다(노션 43a7b6a9).
-            className="flex-1 px-3 py-2 text-[16px] sm:text-[13px] border border-wedly-bd rounded-lg resize-none outline-none focus:ring-2 focus:ring-wedly-accent/20 focus:border-wedly-accent focus:min-h-[96px] max-h-[min(320px,35vh)] leading-relaxed overflow-y-auto"
+            className={cn(
+              "flex-1 px-3 py-2 text-[16px] sm:text-[13px] border border-wedly-bd rounded-lg resize-none outline-none focus:ring-2 focus:ring-wedly-accent/20 focus:border-wedly-accent max-h-[min(320px,35vh)] leading-relaxed overflow-y-auto",
+              inputTall && "min-h-[96px]",
+            )}
           />
           <button
+            // 누르는 순간 입력칸 초점을 빼앗지 않는다 — 초점이 빠져 입력칸이 줄면 단추가 위로 밀려 클릭이 빗나간다.
+            onMouseDown={(e) => e.preventDefault()}
             onClick={handleSend}
             // R9: allow send when image present even if draft empty
             // 대조가 끝나기 전에 등록하면 담아 둔 글을 덮거나 지우므로 등록도 막는다.
