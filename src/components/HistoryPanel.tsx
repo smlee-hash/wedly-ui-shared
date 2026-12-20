@@ -145,6 +145,7 @@ export function HistoryPanel({
   buildKakaoReport,
   // Hive compat — pageId kept for share URL generation
   pageId,
+  listMinHeight,
 }: {
   /** 공유 링크 URL 생성에 사용 (선택). shareEnabled=true 일 때만 필요. */
   pageId?: string;
@@ -189,6 +190,11 @@ export function HistoryPanel({
    * ★대표자께 보내는 글이라 말투를 다시 써야 한다 — 그 일은 AI 가 한다(ERP 가 꽂는다).
    */
   buildKakaoReport?: (c: UnifiedComment) => Promise<string>;
+  /**
+   * 높이가 정해진 칸용: 목록이 이보다 작아지지 않게 하는 CSS 길이(예: `min(320px, 40vh)`).
+   * 그만큼 모자라면 작성칸이 스스로 스크롤된다. 안 넘기면 지금 그대로.
+   */
+  listMinHeight?: string;
 }) {
   // helper — relative time (R6)
   const tf = timeFormatter ?? defaultTimeAgo;
@@ -989,7 +995,12 @@ export function HistoryPanel({
       )}
 
       {/* Comments list */}
-      <div ref={listRef} onScroll={handleListScroll} className="flex-1 overflow-y-auto px-4 py-3 space-y-4 min-h-0">
+      <div
+        ref={listRef}
+        onScroll={handleListScroll}
+        className="flex-1 overflow-y-auto px-4 py-3 space-y-4 min-h-0"
+        style={listMinHeight ? { minHeight: listMinHeight } : undefined}
+      >
         {loading ? (
           <div className="flex items-center justify-center py-10">
             <div className="w-5 h-5 border-2 border-wedly-accent/30 border-t-wedly-accent rounded-full animate-spin" />
@@ -1212,11 +1223,13 @@ export function HistoryPanel({
       )}
 
       {/* Composer — readOnly(보기전용)이면 작성칸 숨김 (노션 3867b6a9·하이브 정부지원금) */}
+      {/* 작성칸은 줄어들 수 있다(min-h-0) — 자리가 모자라면(낮은 화면·긴 글·이미지) 작성칸 전체가 스크롤된다.
+          「등록」 단추가 창 밖으로 잘리지 않게(노션 43a7b6a9). */}
       {!locked && (
-      <div className="border-t border-wedly-bd/60 px-4 py-3">
+      <div className="flex min-h-0 flex-col overflow-y-auto border-t border-wedly-bd/60 px-4 py-3" data-history-composer="">
         {/* R9: image preview strip — only when enableImagePaste and images present */}
         {enableImagePaste && pastedImages.length > 0 && (
-          <div className="flex flex-wrap gap-2 mb-2">
+          <div className="flex flex-wrap gap-2 mb-2 shrink-0">
             {pastedImages.map((img, i) => (
               <div key={i} className="relative group/img">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1229,7 +1242,7 @@ export function HistoryPanel({
             ))}
           </div>
         )}
-        <div className="flex gap-2">
+        <div className="flex shrink-0 gap-2">
           <textarea
             ref={textareaRef}
             value={draft}
@@ -1250,7 +1263,8 @@ export function HistoryPanel({
               ? "히스토리를 입력하세요... (Enter로 등록) · 이미지 Ctrl+V로 붙여넣기"
               : "히스토리를 입력하세요... (Enter로 등록)"}
             rows={2}
-            className="flex-1 px-3 py-2 text-[16px] sm:text-[13px] border border-wedly-bd rounded-lg resize-none outline-none focus:ring-2 focus:ring-wedly-accent/20 focus:border-wedly-accent min-h-[96px] max-h-[320px] leading-relaxed overflow-y-auto"
+            // 평소 2줄(글 높이는 useAutoResizeTextarea 가 맞춘다), 누르면 96px — 늘 96px 이면 목록 자리를 뺏는다(노션 43a7b6a9).
+            className="flex-1 px-3 py-2 text-[16px] sm:text-[13px] border border-wedly-bd rounded-lg resize-none outline-none focus:ring-2 focus:ring-wedly-accent/20 focus:border-wedly-accent focus:min-h-[96px] max-h-[320px] leading-relaxed overflow-y-auto"
           />
           <button
             onClick={handleSend}
