@@ -86,6 +86,23 @@ describe("입력칸 높이", () => {
     await typeInto(textarea(), "");
     expect(textarea().style.height).toBe("58px");
   });
+
+  it("누른 채 글을 쳐도 높이가 96px 쪽으로 굳지 않는다 — 초점을 빼면 다시 2줄", async () => {
+    await render();
+    const el = textarea();
+    // 실제 브라우저: 누른 상태(focus:min-h-[96px])에서 height:auto 로 재면 scrollHeight 가 최소 높이(94)로 나온다.
+    // 재는 동안 최소 높이를 끄면(인라인 min-height 0) 글 높이(58)가 나온다.
+    Object.defineProperty(HTMLTextAreaElement.prototype, "scrollHeight", {
+      configurable: true,
+      get(this: HTMLTextAreaElement) {
+        return this.style.minHeight === "0px" ? 58 : 94;
+      },
+    });
+    await typeInto(el, "한");
+    expect(el.style.height).toBe("58px");
+    // 잰 뒤에는 CSS 최소 높이(누른 동안 96px)가 다시 걸리게 인라인 값을 남기지 않는다.
+    expect(el.style.minHeight).toBe("");
+  });
 });
 
 describe("작성칸이 목록 자리를 뺏지 않기", () => {
