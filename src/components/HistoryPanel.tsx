@@ -193,6 +193,7 @@ export function HistoryPanel({
   composerPlaceholder,
   readOnlyNotice,
   editResetKey,
+  listMinHeight,
 }: {
   /** 공유 링크 URL 생성에 사용 (선택). shareEnabled=true 일 때만 필요. */
   pageId?: string;
@@ -273,6 +274,11 @@ export function HistoryPanel({
   readOnlyNotice?: ReactNode;
   /** 합친 히스토리용: 이 값이 바뀌면 열린 고치기 칸을 저장하지 않고 닫는다. 없으면 지금 그대로. */
   editResetKey?: string | number;
+  /**
+   * 높이가 정해진 칸(합친 「히스토리」 탭)용: 목록이 이보다 작아지지 않게 하는 CSS 길이(예: `min(320px, 40vh)`).
+   * 그만큼 모자라면 작성칸 아래 앱 칸(composerExtra)이 스스로 스크롤된다. 안 넘기면 지금 그대로.
+   */
+  listMinHeight?: string;
 }) {
   // helper — relative time (R6)
   const tf = timeFormatter ?? defaultTimeAgo;
@@ -1369,7 +1375,12 @@ export function HistoryPanel({
       )}
 
       {/* Comments list */}
-      <div ref={listRef} onScroll={handleListScroll} className="flex-1 overflow-y-auto px-4 py-3 space-y-4 min-h-0">
+      <div
+        ref={listRef}
+        onScroll={handleListScroll}
+        className="flex-1 overflow-y-auto px-4 py-3 space-y-4 min-h-0"
+        style={listMinHeight ? { minHeight: listMinHeight } : undefined}
+      >
         {loading ? (
           <div className="flex items-center justify-center py-10">
             <div className="w-5 h-5 border-2 border-wedly-accent/30 border-t-wedly-accent rounded-full animate-spin" />
@@ -1636,17 +1647,18 @@ export function HistoryPanel({
       )}
 
       {/* Composer — readOnly(보기전용)이면 작성칸 숨김 (노션 3867b6a9·하이브 정부지원금) */}
+      {/* 작성칸은 줄어들 수 있다(min-h-0) — 자리가 모자라면 아래 앱 칸(composerExtra)만 스크롤되고 입력칸 줄은 그대로다(노션 43a7b6a9). */}
       {!locked && (
-      <div className="border-t border-wedly-bd/60 px-4 py-3">
+      <div className="flex min-h-0 flex-col border-t border-wedly-bd/60 px-4 py-3" data-history-composer="">
         {/* 합친 히스토리의 「기록할 곳」 고르기 줄 — 작성칸 맨 위(붙여넣은 이미지·입력칸보다 위) */}
         {composerTop !== null && composerTop !== undefined && (
-          <div className="mb-2" data-history-composer-top="">{composerTop}</div>
+          <div className="mb-2 shrink-0" data-history-composer-top="">{composerTop}</div>
         )}
         {draftChecking && draftCheckDeferred && !shownLoadError && (
           <div
             role="status"
             data-history-draft-deferred=""
-            className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-wedly-bd-red bg-wedly-bg-red px-2.5 py-2 text-[12px] text-wedly-red-ink"
+            className="mb-2 flex shrink-0 items-center justify-between gap-2 rounded-lg border border-wedly-bd-red bg-wedly-bg-red px-2.5 py-2 text-[12px] text-wedly-red-ink"
           >
             <span className="break-keep leading-relaxed">
               이 분야 기록을 불러오지 못해 쓰다 만 글을 확인하지 못했습니다. 다시 불러온 뒤 입력할 수 있습니다.
@@ -1671,7 +1683,7 @@ export function HistoryPanel({
         )}
         {/* R9: image preview strip — only when enableImagePaste and images present */}
         {enableImagePaste && pastedImages.length > 0 && (
-          <div className="flex flex-wrap gap-2 mb-2">
+          <div className="flex flex-wrap gap-2 mb-2 shrink-0">
             {pastedImages.map((img, i) => (
               <div key={i} className="relative group/img">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1684,7 +1696,7 @@ export function HistoryPanel({
             ))}
           </div>
         )}
-        <div className="flex gap-2">
+        <div className="flex shrink-0 gap-2">
           <textarea
             ref={textareaRef}
             value={draft}
@@ -1720,7 +1732,8 @@ export function HistoryPanel({
                   : "히스토리를 입력하세요... (Enter로 등록)")
             }
             rows={2}
-            className="flex-1 px-3 py-2 text-[16px] sm:text-[13px] border border-wedly-bd rounded-lg resize-none outline-none focus:ring-2 focus:ring-wedly-accent/20 focus:border-wedly-accent min-h-[96px] max-h-[min(320px,35vh)] leading-relaxed overflow-y-auto"
+            // 평소 2줄(글 높이는 useAutoResizeTextarea 가 맞춘다), 누르면 96px — 늘 96px 이면 목록 자리를 뺏는다(노션 43a7b6a9).
+            className="flex-1 px-3 py-2 text-[16px] sm:text-[13px] border border-wedly-bd rounded-lg resize-none outline-none focus:ring-2 focus:ring-wedly-accent/20 focus:border-wedly-accent focus:min-h-[96px] max-h-[min(320px,35vh)] leading-relaxed overflow-y-auto"
           />
           <button
             onClick={handleSend}
@@ -1732,7 +1745,12 @@ export function HistoryPanel({
             {uploading ? "업로드..." : sending ? "..." : "등록"}
           </button>
         </div>
-        {composerExtra ? <div className="mt-2">{composerExtra}</div> : null}
+        {composerExtra ? (
+          // 스크롤 칸이 안쪽 초점 테두리를 자르지 않게 사방 2~4px 여유를 둔다(바깥 자리는 음수 여백으로 그대로).
+          <div className="-mx-1 mt-1.5 min-h-0 overflow-y-auto px-1 pb-0.5 pt-0.5" data-history-composer-extra="">
+            {composerExtra}
+          </div>
+        ) : null}
       </div>
       )}
 
