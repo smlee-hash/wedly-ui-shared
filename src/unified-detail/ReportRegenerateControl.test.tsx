@@ -448,3 +448,33 @@ describe("보조 함수", () => {
     expect(isReportRegenerateColumn({ key: "서류", label: "리포트 " })).toBe(false);
   });
 });
+
+describe("체크리스트 변경 안내 및 저장 이벤트 갱신 (NO.1051 §7-6)", () => {
+  it("checklistChanged 가 true 이면 「체크리스트 변경 — 리포트 재생성 필요」 안내를 표시하고, 진행 중에는 숨긴다", async () => {
+    const load = vi.fn(async () => makeStatus({ checklistChanged: true }));
+    const view = await mount({ load, start: vi.fn() });
+    expect(view.text()).toContain("체크리스트 변경 — 리포트 재생성 필요");
+
+    const loadRunning = vi.fn(async () => makeStatus({ checklistChanged: true, running: runningOf("2026-10-29T05:29:00Z") }));
+    const viewRunning = await mount({ load: loadRunning, start: vi.fn() });
+    expect(viewRunning.text()).not.toContain("체크리스트 변경 — 리포트 재생성 필요");
+  });
+
+  it("window wedly:checklist-saved 이벤트를 받으면 상태를 다시 불러와 안내 배너를 즉시 표시한다", async () => {
+    let changed = false;
+    const load = vi.fn(async () => makeStatus({ checklistChanged: changed }));
+    const view = await mount({ load, start: vi.fn() });
+
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(view.text()).not.toContain("체크리스트 변경 — 리포트 재생성 필요");
+
+    changed = true;
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("wedly:checklist-saved", { detail: { kind: "policy-fund" } }));
+    });
+    await flush();
+
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(view.text()).toContain("체크리스트 변경 — 리포트 재생성 필요");
+  });
+});
