@@ -29,6 +29,10 @@ export type ReportRegenStatus = {
     reason: string | null;
   }>;
   disabledReason: string | null;
+  /** 정책자금 체크리스트 저장 시각이 기존 리포트 생성 시각보다 최신이면 true (NO.1051 §7-6). */
+  checklistChanged?: boolean;
+  checklistSavedAt?: string | null;
+  latestReportCreatedAt?: string | null;
 };
 
 type ReportRegenerateAdapter = NonNullable<UnifiedDetailAdapter["reportRegenerate"]>;
@@ -175,6 +179,17 @@ export function useReportRegenerate({
       generationRef.current += 1; // 닫히거나 업체가 바뀌면 늦게 오는 응답을 버린다.
     };
   }, [enabled, rowKey, loadStatus]);
+
+  // 체크리스트 저장 이벤트 수신 시 상태를 다시 읽어 「체크리스트 변경 — 리포트 재생성 필요」 안내를 즉시 반영한다(NO.1051 §7-6).
+  useEffect(() => {
+    if (!enabled || typeof window === "undefined") return;
+    const onChecklistSaved = () => {
+      if (wasRunningRef.current || startingRef.current) return;
+      void loadStatus();
+    };
+    window.addEventListener("wedly:checklist-saved", onChecklistSaved);
+    return () => window.removeEventListener("wedly:checklist-saved", onChecklistSaved);
+  }, [enabled, loadStatus]);
 
   // 진행 중이면 5초마다 다시 읽는다. 앞 요청이 끝나기 전에는 새 요청을 내지 않는다.
   const isRunning = enabled && status?.running != null;
@@ -333,8 +348,10 @@ export function ReportRegenMeta({ state }: { state: ReportRegenerateState }) {
 }
 
 export function ReportRegenFeedback({ state }: { state: ReportRegenerateState }) {
-  const { status, loading, runningText, limitReached, error, result, showLogs, loadStatus } = state;
+  const { status, loading, running, runningText, limitReached, error, result, showLogs, loadStatus } = state;
+  const checklistChanged = status?.checklistChanged === true && running == null;
   const hasAny =
+    checklistChanged ||
     Boolean(runningText) ||
     Boolean(limitReached && status) ||
     Boolean(status?.disabledReason) ||
@@ -345,6 +362,11 @@ export function ReportRegenFeedback({ state }: { state: ReportRegenerateState })
 
   return (
     <div className="flex flex-col gap-1.5">
+      {checklistChanged && (
+        <div role="status" className="rounded-lg border border-wedly-gold bg-wedly-bg-yellow px-3 py-2 text-[12px] font-medium text-wedly-gold-ink">
+          체크리스트 변경 — 리포트 재생성 필요
+        </div>
+      )}
       {runningText && (
         <span role="status" aria-live="polite" className="text-[12px] text-wedly-t2">{runningText}</span>
       )}
