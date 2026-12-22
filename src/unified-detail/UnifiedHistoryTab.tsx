@@ -49,6 +49,11 @@ export type UnifiedHistoryTabSource = UnifiedHistorySource & {
   composerActions?: (api: HistoryComposerActionsApi) => ReactNode;
   /** 이 분야에 저장한 뒤 부른다 */
   onSent?: (text: string) => void | Promise<void>;
+  /**
+   * 이 분야에 저장한 뒤 띄울 알림 글 — onSent 보다 먼저 부른다.
+   * undefined 면 기본 「○○ 히스토리에 등록했습니다.」, null 이면 알림을 띄우지 않는다.
+   */
+  sentToast?: (text: string) => string | null | undefined;
   /** 이 분야 기록의 카톡 보고문(원래 기록 id 로) */
   buildKakaoReport?: (originalId: string) => Promise<string | null>;
 };
@@ -456,10 +461,12 @@ export function UnifiedHistoryTab({
     const domain = adapter.lastWriteDomain();
     // 저장이 성공한 뒤에는 늘 있다. 타입을 좁히려고 둔다.
     if (domain === null) return;
-    showToast(`${labelOf(domain)} 히스토리에 등록했습니다.`);
+    const source = sources.find((item) => item.key === domain);
+    const sentToast = source?.sentToast?.(text);
+    if (sentToast !== null) showToast(sentToast ?? `${labelOf(domain)} 히스토리에 등록했습니다.`);
     // 그 분야의 뒤처리가 실패해도 앱 전체 뒤처리는 부르고, 첫 실패를 던진다 — HistoryPanel 이 「저장은 됐고 뒤따르는 일만 실패」로 기록한다.
     let failure: { error: unknown } | null = null;
-    const sourceOnSent = sources.find((source) => source.key === domain)?.onSent;
+    const sourceOnSent = source?.onSent;
     if (sourceOnSent) {
       try {
         await sourceOnSent(text);

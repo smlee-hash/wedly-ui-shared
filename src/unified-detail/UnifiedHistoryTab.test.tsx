@@ -567,6 +567,49 @@ describe("UnifiedHistoryTab — 보내기", () => {
     expect(set.tax.create).toHaveBeenCalledTimes(1);
     expect(must(toast(), "알림").textContent).toBe("경정청구 히스토리에 등록했습니다.");
   });
+
+  it("분야 sentToast 가 글을 주면 그 글, null 이면 알림 없음, undefined 면 기본 알림 — 분야 onSent 보다 먼저 불린다", async () => {
+    const set = makeSet();
+    const order: string[] = [];
+    let next: string | null | undefined = "히스토리만 남았습니다";
+    const sentToast = vi.fn((text: string) => {
+      order.push(`toast:${text}`);
+      return next;
+    });
+    const govOnSent = vi.fn(async (text: string) => {
+      order.push(`onSent:${text}`);
+    });
+    const gov = { ...set.gov, sentToast, onSent: govOnSent };
+    await render([set.tax, gov, set.cert], { contextDomain: "gov" });
+
+    await send("앱이 고른 알림");
+    expect(must(toast(), "알림").textContent).toBe("히스토리만 남았습니다");
+    expect(order).toEqual(["toast:앱이 고른 알림", "onSent:앱이 고른 알림"]);
+
+    await settle(2200);
+    next = null;
+    await send("알림 없는 등록");
+    expect(toast()).toBeNull();
+    expect(set.gov.create).toHaveBeenCalledTimes(2);
+    expect(govOnSent).toHaveBeenLastCalledWith("알림 없는 등록");
+
+    next = undefined;
+    await send("기본 알림");
+    expect(must(toast(), "알림").textContent).toBe("정부지원금 히스토리에 등록했습니다.");
+    expect(sentToast).toHaveBeenCalledTimes(3);
+  });
+
+  it("sentToast 는 그 분야에 쓸 때만 불린다 — 다른 분야 등록은 기본 알림", async () => {
+    const set = makeSet();
+    const sentToast = vi.fn(() => null);
+    const gov = { ...set.gov, sentToast };
+    await render([set.tax, gov, set.cert], { contextDomain: "cert" });
+
+    await send("인증 쪽 글");
+
+    expect(sentToast).toHaveBeenCalledTimes(0);
+    expect(must(toast(), "알림").textContent).toBe("인증 히스토리에 등록했습니다.");
+  });
 });
 
 describe("UnifiedHistoryTab — 쓸 수 있는 분야가 없을 때", () => {
