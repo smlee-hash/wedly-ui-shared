@@ -115,6 +115,18 @@ export type HistoryAdapter = {
   uploadImage?: (file: File) => Promise<string>;
 };
 
+/**
+ * 작성칸 「등록」 왼쪽 앱 단추 자리(composerActions)가 받는 것(노션 43a7b6a9 — ERP 「☎ 예약」).
+ * - draft: 지금 입력칸 글
+ * - busy: 보내는 중·쓰다 만 글 확인 중이라 「등록」을 못 하는 때
+ * - submit: 「등록」과 같은 길로 보낸다. 저장되고 onSent 까지 끝나면 true, 보낼 글이 없거나 저장이 실패하면 false.
+ */
+export type HistoryComposerActionsApi = {
+  draft: string;
+  busy: boolean;
+  submit: () => Promise<boolean>;
+};
+
 /** clipboard 를 못 쓸 때 — 화면 밖 textarea 로 복사한다. */
 /**
  * clipboard 를 못 쓸 때 — 화면 밖 textarea 로 복사한다.
@@ -183,6 +195,7 @@ export function HistoryPanel({
   // Hive compat — pageId kept for share URL generation
   pageId,
   composerExtra,
+  composerActions,
   onSent,
   itemBadges,
   canModifyItem,
@@ -251,6 +264,11 @@ export function HistoryPanel({
    * 안 넘기면 아무것도 그리지 않는다(다른 앱의 화면은 그대로).
    */
   composerExtra?: ReactNode;
+  /**
+   * 작성칸 「등록」 단추 왼쪽에 앱이 끼우는 단추 자리. 예: ERP 의 「☎ 예약」.
+   * 안 넘기면 아무것도 그리지 않는다(다른 앱의 화면은 그대로). 받는 값은 HistoryComposerActionsApi.
+   */
+  composerActions?: (api: HistoryComposerActionsApi) => ReactNode;
   /**
    * 글이 실제로 저장된 **뒤** 한 번 불린다. 앱이 그 글과 함께 할 일(예: 통화 예약 만들기)을 할 자리.
    * 여기서 오류가 나도 히스토리 저장은 이미 끝난 것이므로 저장을 실패로 되돌리지 않는다.
@@ -1070,11 +1088,12 @@ export function HistoryPanel({
     });
   };
 
-  const handleSend = async () => {
+  // 저장되고 onSent 까지 끝나면 true — 「등록」 옆 앱 단추(composerActions)가 submit 결과로 쓴다.
+  const handleSend = async (): Promise<boolean> => {
     // R9: allow send when image present even if draft empty
     const hasText = draft.trim().length > 0;
     const hasImages = enableImagePaste && pastedImages.length > 0;
-    if ((!hasText && !hasImages) || sending || uploading || locked || draftChecking) return;
+    if ((!hasText && !hasImages) || sending || uploading || locked || draftChecking) return false;
     const sendKey = draftKeyRef.current;
     const sendEpoch = readEpochRef.current;
     sendingKeyRef.current = sendKey;
@@ -1089,7 +1108,7 @@ export function HistoryPanel({
         try {
           if (!adapter.uploadImage) {
             doAlert("이미지 업로드가 지원되지 않습니다.", { title: "오류" });
-            return;
+            return false;
           }
           setUploading(true);
           for (const img of pastedImages) {
@@ -1097,7 +1116,7 @@ export function HistoryPanel({
           }
         } catch (err) {
           doAlert(err instanceof Error ? err.message : "이미지 업로드에 실패했습니다.", { title: "오류" });
-          return;
+          return false;
         } finally {
           // 성공·실패 무관하게 미리보기 정리(메모리 누수 방지) + 첨부 비우기
           toRevoke.forEach((u) => URL.revokeObjectURL(u));
@@ -1107,7 +1126,7 @@ export function HistoryPanel({
       }
       // R9: appendImageLines from core (이미지 줄이 있으면 본문과 합침)
       composed = imageUrls.length > 0 ? appendImageLines(draft, imageUrls) : draft.trim();
-      if (!composed) return;
+      if (!composed) return false;
       // 이미지가 붙었으면 입력칸도 합친 본문으로 맞춰 둔다 — 실패해도 이미지 줄이 남게.
       if (imageUrls.length > 0) {
         if (mountedRef.current && draftKeyRef.current === sendKey) setDraft(composed);
@@ -1146,6 +1165,7 @@ export function HistoryPanel({
           console.error("onSent failed after comment save:", err);
         }
       }
+      return true;
     } catch (err) {
       // ★전에는 기록만 남기고 사용자에게 아무 안내가 없었다 — 저장된 줄 알고 창을 닫았다.
       console.error("Failed to send comment:", err);
@@ -1154,12 +1174,17 @@ export function HistoryPanel({
         else if (sendKey) writeDraft(sendKey, composed);
       }
       doAlert(saveFailureMessage(err, "히스토리"), { title: "저장 실패" });
+      return false;
     } finally {
       if (sendingKeyRef.current === sendKey) sendingKeyRef.current = undefined;
       setSending(false);
       setUploading(false);
     }
   };
+  // 앱 단추가 창을 열어 두었다가 나중에 불러도 그때의 입력칸 글로 보내게, 늘 마지막 handleSend 를 부른다.
+  const handleSendRef = useRef(handleSend);
+  handleSendRef.current = handleSend;
+  const submitComposer = useCallback(() => handleSendRef.current(), []);
 
   // 화면에 노출되는 모든 카테고리 id 집합
   const knownCategoryIds = useMemo(() => {
@@ -1819,6 +1844,16 @@ export function HistoryPanel({
               inputTall && "min-h-[96px]",
             )}
           />
+          {composerActions ? (
+            // 앱 단추(예: ERP 「☎ 예약」) — 「등록」 왼쪽, 같은 아래 줄에 붙인다.
+            <div className="flex shrink-0 items-end gap-2 self-end" data-history-composer-actions="">
+              {composerActions({
+                draft,
+                busy: sending || uploading || draftChecking,
+                submit: submitComposer,
+              })}
+            </div>
+          ) : null}
           <button
             // 누르는 순간 입력칸 초점을 빼앗지 않는다 — 초점이 빠져 입력칸이 줄면 단추가 위로 밀려 클릭이 빗나간다.
             onMouseDown={(e) => e.preventDefault()}
