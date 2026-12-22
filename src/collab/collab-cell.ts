@@ -1,4 +1,5 @@
 import type { ColumnDef } from "../types/columns";
+import { isCheckedValue } from "../lib/checkbox-value";
 import { getOptionColorClass } from "../lib/options";
 import { formatCurrency, formatDate } from "../lib/utils";
 import { cleanPersonName, detectPersonChipRole, personChipClasses } from "../unified/field-display-core";
@@ -82,7 +83,7 @@ export function cellChips(col: ColumnDef, value: CellValue, maps: CellColorMaps 
   }
 
   if (col.type === "checkbox") {
-    return { kind: "text", text: value === true || value === "true" ? "✓" : "-" };
+    return { kind: "text", text: isCheckedValue(value) ? "✓" : "-" };
   }
 
   if (col.type === "person") {

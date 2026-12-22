@@ -14,6 +14,7 @@ import { checkApiResult, makePersistError, failureReason, saveFailureMessage } f
 import { DetailLoadStateProvider } from "./detail-load-state";
 import { DOMAIN_GROUPS, type DomainGroup } from "./lib/domain-config";
 import { dotStatusOf, getStatusDotClass } from "./lib/status-dot";
+import { formatBasicLogValue } from "./lib/basic-log-value";
 import { normalizeBizno } from "./lib/secstore";
 import { pickHistoryTargetGroup } from "./lib/history-target";
 import HistoryPanel, { type HistoryPanelApi } from "./HistoryPanel";
@@ -1493,7 +1494,9 @@ function BasicInfoPanel({
   const [basicRecord, setBasicRecord] = useState<BasicRecord | null>(null);
   const [showBasicLog, setShowBasicLog] = useState(false);
   const appLabel = useCallback((a: string) => (a === "erp" ? "ERP" : a === "hive" ? "하이브" : a === "illua" ? "일루아" : a), []);
-  const fmtVal = useCallback((v: unknown) => (v == null || v === "" ? "(빈값)" : typeof v === "object" ? JSON.stringify(v) : String(v)), []);
+  // 체크박스 칸의 기록은 글자 true/false 대신 체크/해제로 읽는다(기록의 칸 식별자 = 칸 이름).
+  const checkboxLabels = useMemo(() => new Set(allBasicFields.filter((f) => f.type === "checkbox").map((f) => f.label)), [allBasicFields]);
+  const fmtVal = useCallback((fieldId: string, v: unknown) => formatBasicLogValue(v, checkboxLabels.has(fieldId)), [checkboxLabels]);
   const fmtAt = useCallback((iso: string) => {
     const d = new Date(iso);
     if (isNaN(d.getTime())) return iso;
@@ -1826,9 +1829,9 @@ function BasicInfoPanel({
                       <span className="ml-auto">{e.user || "알수없음"} | <span className="text-wedly-accent font-medium">{appLabel(e.app)}</span></span>
                     </div>
                     <div className="text-[12px] text-wedly-t1">
-                      <span className="text-wedly-muted line-through">{fmtVal(e.from)}</span>
+                      <span className="text-wedly-muted line-through">{fmtVal(e.fieldId, e.from)}</span>
                       <span className="mx-1.5 text-wedly-muted">→</span>
-                      <span className="font-medium">{fmtVal(e.to)}</span>
+                      <span className="font-medium">{fmtVal(e.fieldId, e.to)}</span>
                     </div>
                   </div>
                 ))}
