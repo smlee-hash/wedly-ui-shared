@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { ColumnDef } from "../types/columns";
+import { isCheckedValue } from "../lib/checkbox-value";
 import { formatCurrency, formatDate, formatPercent } from "../lib/utils";
 
 export type CellValue = string | number | boolean | null;
@@ -193,7 +194,7 @@ export function reorderList(order: string[], fromKey: string, toKey: string): st
 /** 컬럼 종류에 맞춘 기본 표시 문자열(읽기 전용). 앱이 renderFieldValue로 덮어쓸 수 있다. */
 export function defaultFormatCellValue(col: ColumnDef, value: CellValue): string {
   if (value == null || value === "") return "—";
-  if (col.type === "checkbox") return value === true || value === "true" ? "✓" : "—";
+  if (col.type === "checkbox") return isCheckedValue(value) ? "✓" : "—";
   if (col.type === "percent") return formatPercent(value);
   if (col.type === "number" || col.type === "formula") {
     if (col.format === "currency") {

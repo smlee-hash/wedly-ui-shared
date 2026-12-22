@@ -15,6 +15,7 @@ export type BasicColDef = {
 // 폼에서 고를 수 있는 칸 종류 — 서버 BASIC_COLUMN_TYPES 와 1:1(formula 제외).
 // person(사람): 값 선택 시 그 앱 승인 사용자 목록(loadManagers)이 뜬다. 표에서 끌어온 사람 칸도
 // 글자로 떨어지지 않고 사람으로 유지된다(colDefFromOwnColumn 이 isAllowedBasicType 로 판정).
+// checkbox(체크박스): 이 목록에 없어 표의 체크박스 칸을 불러오면 글자 칸이 되던 것을 막는다(노션 43d7b6a9).
 export const BASIC_COL_TYPE_CHOICES: { value: string; label: string }[] = [
   { value: "text", label: "글자" },
   { value: "number", label: "숫자" },
@@ -25,6 +26,7 @@ export const BASIC_COL_TYPE_CHOICES: { value: string; label: string }[] = [
   { value: "email", label: "이메일" },
   { value: "file", label: "파일" },
   { value: "person", label: "사람" },
+  { value: "checkbox", label: "체크박스" },
 ];
 
 const ALLOWED_TYPES = new Set(BASIC_COL_TYPE_CHOICES.map((c) => c.value));

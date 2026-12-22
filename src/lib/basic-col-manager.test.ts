@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  BASIC_COL_TYPE_CHOICES,
   parseChoices,
   uniqueColKey,
   upsertDef,
@@ -65,6 +66,10 @@ describe("colDefFromOwnColumn — 표 칸 → def", () => {
     const d = colDefFromOwnColumn({ key: "25주업종", label: "주업종", type: "select", options: ["제조", "도매", "제조"] }, "common");
     expect(d).toEqual({ key: "25주업종", label: "주업종", type: "select", scope: "common", options: ["제조", "도매"] });
   });
+  it("체크박스 칸을 불러와도 글자로 바뀌지 않고 체크박스로 남는다 (노션 43d7b6a9)", () => {
+    const d = colDefFromOwnColumn({ key: "custom_1", label: "인증 계약", type: "checkbox" }, "custom");
+    expect(d).toEqual({ key: "custom_1", label: "인증 계약", type: "checkbox", scope: "custom" });
+  });
   it("허용 밖 종류는 글자로 폴백, 비드롭다운은 선택지 없음", () => {
     const d = colDefFromOwnColumn({ key: "x", label: "수식칸", type: "formula" }, "custom");
     expect(d.type).toBe("text");
@@ -80,6 +85,11 @@ describe("buildDefFromForm — 폼 입력 → def", () => {
   it("글자 종류는 선택지 무시", () => {
     const d = buildDefFromForm({ key: "custom_9", label: "비고", type: "text", scope: "custom", choicesText: "무시,됨" });
     expect(d.options).toBeUndefined();
+  });
+  it("칸 추가 유형 목록에서 체크박스를 고르면 체크박스 칸이 된다 (노션 43d7b6a9)", () => {
+    expect(BASIC_COL_TYPE_CHOICES).toContainEqual({ value: "checkbox", label: "체크박스" });
+    const d = buildDefFromForm({ key: "custom_9", label: "제안 대상", type: "checkbox", scope: "custom", choicesText: "무시,됨" });
+    expect(d).toEqual({ key: "custom_9", label: "제안 대상", type: "checkbox", scope: "custom" });
   });
   it("선택지 빈 드롭다운은 options 생략", () => {
     const d = buildDefFromForm({ key: "k", label: "등급", type: "select", scope: "common", choicesText: "" });

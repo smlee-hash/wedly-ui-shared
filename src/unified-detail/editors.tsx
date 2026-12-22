@@ -10,6 +10,7 @@ import { TextEditor, NumberEditor, isCommonBasicLabel, renderUnifiedFieldValue, 
 // 선택 칸 본문(옵션 추가·색칠)·사람 선택 위젯도 하이브와 같은 공용 부품 사용.
 import { SelectDropdownBody, MultiPersonEditor, personDisplayName } from "@wedly/detail-modal-shared";
 import { cn } from "../lib/cn";
+import { isCheckedValue } from "../lib/checkbox-value";
 import { shouldConfirmFieldEdit } from "./lib/edit-confirm-gate";
 import { selfHostedFileUrl } from "../lib/self-hosted-file-url";
 
@@ -42,7 +43,7 @@ export function formatFieldValue(col: ColumnDef, value: unknown): string {
     if (!isNaN(n)) return n.toLocaleString("ko-KR") + "원";
   }
   if (col.type === "percent") return formatPercent(value);
-  if (col.type === "checkbox") return value ? "✓" : "—";
+  if (col.type === "checkbox") return isCheckedValue(value) ? "✓" : "—";
   if (col.type === "file") {
     try {
       const arr = JSON.parse(v);
@@ -915,15 +916,19 @@ export function EditableFieldRow({
           </>
         ) : col.type === "checkbox" ? (
           <button
-            onClick={() => !effectiveReadonly && onUpdate(col.key, !value)}
+            type="button"
+            role="checkbox"
+            aria-checked={isCheckedValue(value)}
+            aria-label={col.label}
+            onClick={() => !effectiveReadonly && onUpdate(col.key, !isCheckedValue(value))}
             className="flex items-center px-2 sm:px-1 py-1.5 sm:py-0.5 -mx-1 min-h-[40px] sm:min-h-[26px]"
           >
             <div
               className={`w-[18px] h-[18px] rounded border flex items-center justify-center transition-colors ${
-                value ? "bg-wedly-accent border-wedly-accent" : "border-wedly-bd hover:border-wedly-accent"
+                isCheckedValue(value) ? "bg-wedly-accent border-wedly-accent" : "border-wedly-bd hover:border-wedly-accent"
               }`}
             >
-              {!!value && (
+              {isCheckedValue(value) && (
                 <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
                   <path
                     d="M2.5 6l2.5 2.5 4.5-5"

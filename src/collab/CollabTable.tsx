@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "../lib/cn";
+import { isCheckedValue } from "../lib/checkbox-value";
 import { DesktopTable } from "../components/DesktopTable";
 import { MobileCardList } from "../components/MobileCardList";
 import { TopControls } from "../components/TopControls";
@@ -1149,7 +1150,7 @@ export function CollabTable({
               ) : col.type === "checkbox" ? (
                 <button
                   type="button"
-                  onClick={editable ? (e) => { e.stopPropagation(); onCellEdit?.(row, col.key, !v); } : undefined}
+                  onClick={editable ? (e) => { e.stopPropagation(); onCellEdit?.(row, col.key, !isCheckedValue(v)); } : undefined}
                   className={editable ? "cursor-pointer" : undefined}
                 >
                   {renderFieldValue ? renderFieldValue(col, v, row) : <span>{defaultFormatCellValue(col, v)}</span>}

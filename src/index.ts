@@ -13,6 +13,9 @@ export * from "./lib/utils";
 export * from "./lib/options";
 export { pickCommonColumns } from "./lib/column-common-classify";
 export { selfHostedFileUrl, selfHostedFileUrlFrom } from "./lib/self-hosted-file-url";
+export { isCheckedValue } from "./lib/checkbox-value";
+// 기본정보 칸 유형 목록 — 앱 서버가 받는 종류와 같은지 앱 시험이 대조한다.
+export { BASIC_COL_TYPE_CHOICES } from "./lib/basic-col-manager";
 
 // M2: 공통/앱별 칸 전역 설정 읽기·쓰기 도우미 (관리자 설정 화면 → 각 앱 /api/common-fields 로 연결)
 export {
