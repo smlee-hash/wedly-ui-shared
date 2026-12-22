@@ -5,7 +5,7 @@
 // 상세창에 붙이는 일은 따로 한다 — 이 부품은 단추 줄·딱지·기록할 곳 고르기만 맡는다.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { HistoryPanel } from "../components/HistoryPanel";
+import { HistoryPanel, type HistoryComposerActionsApi } from "../components/HistoryPanel";
 import type { UnifiedComment } from "../unified/history-core";
 import {
   ALL_DOMAIN_FILTER,
@@ -45,8 +45,15 @@ export type UnifiedHistoryTabSource = UnifiedHistorySource & {
   sendDraftOnLeave?: (text: string) => void;
   /** 이 분야에 쓸 때만 입력칸 아래에 보이는 조각 */
   composerExtra?: ReactNode;
+  /** 이 분야에 쓸 때만 「등록」 왼쪽에 보이는 앱 단추(예: ERP 「☎ 예약」) */
+  composerActions?: (api: HistoryComposerActionsApi) => ReactNode;
   /** 이 분야에 저장한 뒤 부른다 */
   onSent?: (text: string) => void | Promise<void>;
+  /**
+   * 이 분야에 저장한 뒤 띄울 알림 글 — onSent 보다 먼저 부른다.
+   * undefined 면 기본 「○○ 히스토리에 등록했습니다.」, null 이면 알림을 띄우지 않는다.
+   */
+  sentToast?: (text: string) => string | null | undefined;
   /** 이 분야 기록의 카톡 보고문(원래 기록 id 로) */
   buildKakaoReport?: (originalId: string) => Promise<string | null>;
 };
@@ -77,6 +84,8 @@ export type UnifiedHistoryTabProps = {
   draftId?: string;
   buildKakaoReport?: (item: MergedHistoryItem) => Promise<string>;
   composerExtra?: ReactNode;
+  /** 「등록」 왼쪽 앱 단추 — 기록할 곳 분야 것이 있으면 그것, 없으면 이것. */
+  composerActions?: (api: HistoryComposerActionsApi) => ReactNode;
   /** 저장이 성공한 뒤, 저장된 분야와 함께 불린다. */
   onSent?: (text: string, domain: string) => void | Promise<void>;
   /** 쓸 수 없는 분야 단추일 때의 안내. 없으면 기본 문구. */
@@ -155,6 +164,7 @@ export function UnifiedHistoryTab({
   draftId,
   buildKakaoReport,
   composerExtra,
+  composerActions,
   onSent,
   foreignWriteHint,
 }: UnifiedHistoryTabProps) {
@@ -443,15 +453,20 @@ export function UnifiedHistoryTab({
   // 입력칸 아래 조각 — 기록할 곳 분야 것이 있으면 그것, 없으면 앱 전체 것. 그래야 분야 고유 조각이 다른 분야에 안 붙는다.
   const shownComposerExtra =
     (compose === null ? undefined : sources.find((source) => source.key === compose)?.composerExtra) ?? composerExtra;
+  // 「등록」 왼쪽 앱 단추도 같은 규칙 — 분야 고유 단추가 다른 분야에 안 붙는다.
+  const shownComposerActions =
+    (compose === null ? undefined : sources.find((source) => source.key === compose)?.composerActions) ?? composerActions;
 
   const handleSent = async (text: string) => {
     const domain = adapter.lastWriteDomain();
     // 저장이 성공한 뒤에는 늘 있다. 타입을 좁히려고 둔다.
     if (domain === null) return;
-    showToast(`${labelOf(domain)} 히스토리에 등록했습니다.`);
+    const source = sources.find((item) => item.key === domain);
+    const sentToast = source?.sentToast?.(text);
+    if (sentToast !== null) showToast(sentToast ?? `${labelOf(domain)} 히스토리에 등록했습니다.`);
     // 그 분야의 뒤처리가 실패해도 앱 전체 뒤처리는 부르고, 첫 실패를 던진다 — HistoryPanel 이 「저장은 됐고 뒤따르는 일만 실패」로 기록한다.
     let failure: { error: unknown } | null = null;
-    const sourceOnSent = sources.find((source) => source.key === domain)?.onSent;
+    const sourceOnSent = source?.onSent;
     if (sourceOnSent) {
       try {
         await sourceOnSent(text);
@@ -581,6 +596,7 @@ export function UnifiedHistoryTab({
           draftId={panelDraftId}
           draftScope={panelDraftScope}
           composerExtra={shownComposerExtra}
+          composerActions={shownComposerActions}
           listMinHeight={HISTORY_LIST_MIN_HEIGHT}
           hideCategories
           // 단추를 눌러도 패널을 다시 만들지 않는다 — 치던 글·스크롤이 남게 목록만 씨앗으로 바꾼다.
