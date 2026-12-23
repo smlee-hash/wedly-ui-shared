@@ -309,8 +309,8 @@ describe("접이식 손잡이 — 화살표 방향과 접힘 시인성", () => {
     const view = src;
     // 가운데 분야 탭 줄 — 2분할도 한 줄 고정(h-12). 줄바꿈(min-h-12/flex-wrap)은 쓰지 않는다(2026-09-02 사장님).
     expect(view).toContain('bg-wedly-bg-gray border-b border-wedly-bd/60 flex-shrink-0 ${mergeBasic ? "px-4 h-12" : "px-3 sm:px-6 h-12"}');
-    expect(view).toContain('className="flex items-center gap-1 flex-1 min-w-0 overflow-x-auto"');
-    expect(view).toContain('${mergeBasic ? "px-2.5" : "px-3"} py-1.5 rounded-full');
+    expect(view).toContain('<TabRowScroller className={`flex items-center ${mergeBasic ? "gap-0.5" : "gap-1"} flex-1 min-w-0 overflow-x-auto`}>');
+    expect(view).toContain('${mergeBasic ? "px-2" : "px-3"} py-1.5 rounded-full');
     expect(view).not.toContain("min-h-12 py-1.5");
     expect(view).not.toContain('${mergeBasic ? "flex-wrap" : "overflow-x-auto"}');
     // 왼쪽 기본정보 머리(3분할일 때만 밴드)
@@ -333,7 +333,7 @@ describe("mergeBasic — ERP 넓은 화면에서 기본정보를 탭줄에 합�
     expect(basicPaneClass(true, "basic", true)).toBe(basicPaneClass(true, "basic"));
   });
   it("펼침이면 가운데 40% 고정·레일이 나머지, 접힘이면 가운데 flex-1", () => {
-    expect(centerPaneClass(false, "center", true, true, true)).toBe("w-[40%] min-w-[672px] flex-shrink-0 flex flex-col min-h-0");
+    expect(centerPaneClass(false, "center", true, true, true)).toBe("w-[40%] min-w-[672px] xl:min-w-[744px] flex-shrink-0 flex flex-col min-h-0");
     expect(centerPaneClass(false, "center", true, false, true)).toBe("flex-1 min-w-0 flex flex-col min-h-0");
     expect(sidePaneClass(false, "side", { rail: true, railOpen: true, mergeBasic: true })).toBe(
       "relative flex-1 min-w-0 border-l border-wedly-bd/60 flex flex-row min-h-0 transition-[width] duration-200 ease-out",
@@ -352,7 +352,7 @@ describe("mergeBasic — ERP 넓은 화면에서 기본정보를 탭줄에 합�
     expect(modalBoxClass(false, true, true)).toBe(now);
     expect(modalBoxClass(true, true, false)).toBe("");
     expect(modalBoxClass(false, true, false)).toBe(
-      "sm:w-[max(calc(38.4vw_+_44px),716px)] sm:h-[94vh] sm:max-w-[716px] sm:max-h-[94vh] sm:rounded-2xl",
+      "sm:w-[max(calc(38.4vw_+_44px),788px)] sm:h-[94vh] sm:max-w-[788px] sm:max-h-[94vh] sm:rounded-2xl",
     );
   });
 
