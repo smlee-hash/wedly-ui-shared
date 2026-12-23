@@ -519,10 +519,13 @@ describe("UnifiedDetailView — 통합 「히스토리」·「파일」 위 탭"
     expect(props.alertDialog).toBeUndefined();
   });
 
-  it("6. 앱 설정의 ownSource·sourceBadge·foreignWriteHint 를 그대로 넘긴다", async () => {
+  it("6. 앱 설정의 ownSource·sourceBadge·foreignWriteHint·itemFooter 를 그대로 넘긴다", async () => {
     const badge = { label: "ERP", isForeign: (s?: string) => s === "erp" };
     const hint = () => "안내";
-    const h = await mountView(buildAdapter({ unified: { ownSource: "hive", sourceBadge: badge, foreignWriteHint: hint } }));
+    const footer = () => "통화 줄";
+    const h = await mountView(
+      buildAdapter({ unified: { ownSource: "hive", sourceBadge: badge, foreignWriteHint: hint, itemFooter: footer } }),
+    );
 
     await click(pill(h.container, "history"));
 
@@ -530,6 +533,7 @@ describe("UnifiedDetailView — 통합 「히스토리」·「파일」 위 탭"
     expect(props.ownSource).toBe("hive");
     expect(props.sourceBadge).toBe(badge);
     expect(props.foreignWriteHint).toBe(hint);
+    expect(props.itemFooter).toBe(footer);
   });
 
   it("6. 사업자번호가 없으면 「이 화면에만 저장」 안내를 한 번 보이고, 있으면 보이지 않는다", async () => {

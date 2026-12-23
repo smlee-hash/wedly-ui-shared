@@ -365,6 +365,28 @@ describe("UnifiedHistoryTab — 분야 딱지", () => {
   });
 });
 
+describe("UnifiedHistoryTab — 본문 아래 앱 줄", () => {
+  it("합친 항목(원래 기록 id·분야)을 받아 그 기록 아래에 그리고, 분야를 골라도 그대로다", async () => {
+    const set = makeSet();
+    const seen = new Map<string, MergedHistoryItem>();
+    await render(set.sources, {
+      itemFooter: (item) => {
+        seen.set(item.originalId, item);
+        return item.originalId === SHARED.id ? <span>앱 줄</span> : null;
+      },
+    });
+    expect(seen.get(SHARED.id)?.domains).toEqual(["tax", "gov"]);
+    expect([...container.querySelectorAll("[data-history-footer]")].map((el) => el.textContent)).toEqual(["앱 줄"]);
+    await click(filterButton("gov"), "정부지원금 단추");
+    expect(container.querySelectorAll("[data-history-footer]")).toHaveLength(1);
+  });
+
+  it("안 주면 그리지 않는다", async () => {
+    await render(makeSet().sources);
+    expect(container.querySelector("[data-history-footer]")).toBeNull();
+  });
+});
+
 describe("UnifiedHistoryTab — 기록할 곳", () => {
   it("「전체」에서는 contextDomain, 분야 단추에서는 그 분야, select 로 고르면 고른 값이다 — 단추를 다시 누르면 고른 값이 풀린다", async () => {
     const set = makeSet();

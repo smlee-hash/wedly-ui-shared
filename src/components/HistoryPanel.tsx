@@ -198,6 +198,7 @@ export function HistoryPanel({
   composerActions,
   onSent,
   itemBadges,
+  itemFooter,
   canModifyItem,
   beforeModify,
   deleteConfirm,
@@ -276,6 +277,11 @@ export function HistoryPanel({
   onSent?: (text: string) => void | Promise<void>;
   /** 합친 히스토리용: 기록마다 이름 뒤에 다는 딱지(예: 분야). null·undefined 면 아무것도 더하지 않는다. */
   itemBadges?: (c: UnifiedComment) => ReactNode;
+  /**
+   * 합친 히스토리용: 기록 본문 바로 아래에 앱이 붙이는 줄(예: ERP 의 통화 정보·녹음 재생). 고치는 중에는 안 보인다.
+   * 안 넘기거나 null·undefined 를 주면 아무것도 그리지 않는다(다른 앱의 화면은 그대로).
+   */
+  itemFooter?: (c: UnifiedComment) => ReactNode;
   /** 합친 히스토리용: 수정·삭제 단추를 더 좁힐 때만 쓴다. 지금 권한 판정을 넓히지는 못한다. */
   canModifyItem?: (c: UnifiedComment) => boolean;
   /** 합친 히스토리용: 수정·삭제 전에 앱이 확인할 자리. true 가 아니면(거짓·오류) 하지 않는다. */
@@ -1505,6 +1511,8 @@ export function HistoryPanel({
             const bodyParts = parseCommentBody(c.text);
             // 합친 히스토리가 이름 뒤에 달 딱지(없으면 null)
             const extraBadges = itemBadges ? itemBadges(c) : null;
+            // 본문 아래에 앱이 붙이는 줄(없으면 null) — 고치는 중에는 그리지 않는다.
+            const footer = itemFooter && editingCommentId !== c.id ? itemFooter(c) : null;
             // R9 본문 조각 — 정리 카드의 「원본 펼침」과 기존 렌더가 **같은 것**을 쓰게 한 번만 만든다.
             const bodyNodes = bodyParts.map((part, pi) => {
               if (part.type === "image") {
@@ -1701,6 +1709,9 @@ export function HistoryPanel({
                   <div className="ml-7 text-[13px] text-wedly-t2 whitespace-pre-wrap leading-relaxed bg-wedly-bg-gray rounded-lg px-3 py-2">
                     {bodyNodes}
                   </div>
+                )}
+                {footer !== null && footer !== undefined && (
+                  <div className="ml-7" data-history-footer="">{footer}</div>
                 )}
               </div>
             );
