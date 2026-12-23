@@ -399,3 +399,102 @@ describe("UnifiedDetailView — 추가 위쪽 탭 자리", () => {
     expect(only(h.container, "기본정보").className).toContain(ACTIVE);
   });
 });
+
+// placement: "afterDomains" — 분야 알약 뒤(「＋ 새 분야」 앞)에 붙는 추가 탭.
+const AFTER_LABEL = "기장";
+const LAST_GROUP_LABEL = GROUP_LABELS[GROUP_LABELS.length - 1];
+const afterProbe: { last: ExtraTopTabProps | null } = { last: null };
+function AfterProbe(props: ExtraTopTabProps) {
+  useEffect(() => {
+    afterProbe.last = props;
+  });
+  return <div data-after-probe="">{`뒤 탭 ${props.entryId}`}</div>;
+}
+const AFTER: ExtraTopTab = { key: "bookkeeping", label: AFTER_LABEL, Component: AfterProbe, placement: "afterDomains" };
+const afterNodes = (container: HTMLElement) => container.querySelectorAll("[data-after-probe]");
+
+describe("UnifiedDetailView — 분야 뒤 추가 탭(placement: afterDomains)", () => {
+  beforeEach(() => {
+    afterProbe.last = null;
+  });
+
+  it("넓은 화면에서 분야 알약 뒤에 붙고, 기본정보 바로 다음은 구분 표식 그대로다", async () => {
+    const h = await mountView(buildAdapter({ extraTopTabs: [AFTER] }));
+
+    expect(rowLabels(h.container)).toEqual(["기본정보", ...GROUP_LABELS, AFTER_LABEL]);
+    expect(only(h.container, "기본정보").nextElementSibling?.getAttribute("title")).toBe("분야");
+    expect(only(h.container, AFTER_LABEL).previousElementSibling?.textContent).toBe(LAST_GROUP_LABEL);
+    expect(afterNodes(h.container)).toHaveLength(0);
+  });
+
+  it("자리 지정이 있는 탭과 없는 탭이 섞이면, 넘긴 순서와 상관없이 앞 탭·분야·뒤 탭 순서다", async () => {
+    const h = await mountView(buildAdapter({ extraTopTabs: [AFTER, EXTRA] }));
+
+    expect(rowLabels(h.container)).toEqual(["기본정보", EXTRA_LABEL, ...GROUP_LABELS, AFTER_LABEL]);
+  });
+
+  it("누르면 내용이 그려지고 받은 값이 맞으며, 기본정보를 누르면 내려간다", async () => {
+    const h = await mountView(buildAdapter({ extraTopTabs: [AFTER] }));
+
+    await click(only(h.container, AFTER_LABEL));
+
+    expect(afterNodes(h.container)).toHaveLength(1);
+    expect(afterProbe.last?.primaryRow).toBe(h.row);
+    expect(afterProbe.last?.entryId).toBe("row-1");
+    expect(afterProbe.last?.isAdmin).toBe(false);
+    expect(only(h.container, AFTER_LABEL).className).toContain(ACTIVE);
+    expect(only(h.container, "기본정보").className).not.toContain(ACTIVE);
+
+    await click(only(h.container, "기본정보"));
+
+    expect(afterNodes(h.container)).toHaveLength(0);
+    expect(only(h.container, AFTER_LABEL).className).not.toContain(ACTIVE);
+  });
+
+  it.each([
+    ["가운데 고정 조각이 없는 앱", { centerPanel: false }, {}],
+    ["좁은 화면 전환", {}, { desktop: false }],
+  ] as Array<[string, AdapterOpts, MountOpts]>)("%s 에서도 분야 알약 뒤에 붙고 앞에는 아무것도 안 생긴다", async (_name, adapterOpts, mountOpts) => {
+    const h = await mountView(buildAdapter({ ...adapterOpts, extraTopTabs: [AFTER] }), mountOpts);
+
+    const after = only(h.container, AFTER_LABEL);
+    expect(after.parentElement?.firstElementChild?.textContent).toBe(GROUP_LABELS[0]);
+    expect(after.previousElementSibling?.textContent).toBe(LAST_GROUP_LABEL);
+    expect(after.nextElementSibling).toBeNull();
+
+    await click(after);
+
+    expect(afterNodes(h.container)).toHaveLength(1);
+    expect(afterProbe.last?.entryId).toBe("row-1");
+    expect(only(h.container, AFTER_LABEL).className).toContain(ACTIVE);
+  });
+
+  it("관리자 탭 편집 모드에서도 분야 뒤·「＋ 새 분야」 앞 그대로이고 편집 대상이 아니다", async () => {
+    const h = await mountView(buildAdapter({ extraTopTabs: [AFTER] }), { admin: true });
+    // 2분할의 「탭 편집」 단추는 기본정보가 아닌 탭을 볼 때 나온다.
+    await click(only(h.container, AFTER_LABEL));
+    const edit = h.container.querySelector<HTMLButtonElement>('button[title="탭 편집 — 분야 탭 순서·이름 변경"]');
+    if (!edit) throw new Error("「탭 편집」 단추가 없음 — 화면 구성이 바뀌었는지 확인");
+
+    await click(edit);
+
+    const after = only(h.container, AFTER_LABEL);
+    expect(after.parentElement).toBe(mergedTabRow(h.container));
+    expect(after.nextElementSibling?.getAttribute("title")).toBe("새 분야 탭 추가");
+    // 바로 앞은 이름 입력칸이 있는 분야 편집 알약 — 추가 탭은 그 알약으로 바뀌지 않고 단추 그대로다(위 only 가 확인).
+    expect(after.previousElementSibling?.querySelector("input")?.value).toBe(LAST_GROUP_LABEL);
+    expect(afterNodes(h.container)).toHaveLength(1);
+  });
+
+  it("켜 둔 뒤 탭이 어댑터에서 사라지면 기본정보로 돌아간다", async () => {
+    const h = await mountView(buildAdapter({ extraTopTabs: [AFTER] }));
+    await click(only(h.container, AFTER_LABEL));
+    expect(afterNodes(h.container)).toHaveLength(1);
+
+    await h.rerender(h.row, buildAdapter());
+
+    expect(buttonsByText(h.container, AFTER_LABEL)).toHaveLength(0);
+    expect(afterNodes(h.container)).toHaveLength(0);
+    expect(only(h.container, "기본정보").className).toContain(ACTIVE);
+  });
+});

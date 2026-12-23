@@ -54,7 +54,7 @@ import { basicFieldOptionsFromRow, isCommonBasicLabel } from "../unified/section
 import { applyTabConfig } from "./lib/unified-tab-config";
 import type { AddressEditContextV1, AddressEditObservationV1, AddressEditPreparation, AddressEditSaveResult, AddressRevisionToken, AddressSaveExecution, AddressSourceTable, AddressUnsavedAttemptOwnership, AddressUnsavedEditOwnership, AtomicAddressSaveReceipt, BasicRecord, BasicRecovery, UnifiedDetailApi, UnsavedBridge } from "./adapter-types";
 import { saveFailureKindOf } from "./adapter-types";
-import type { UnifiedDetailAdapter } from "./adapter-types";
+import type { ExtraTopTab, UnifiedDetailAdapter } from "./adapter-types";
 import { modalBoxClass, narrowPaneTabs } from "./three-pane-layout";
 import { ThreePaneShell } from "./ThreePaneShell";
 
@@ -4758,7 +4758,7 @@ export default function UnifiedDetailView({
       </button>
     );
     // 추가 위쪽 탭 단추 — 「기본정보」 단추와 같은 모양(아이콘 없이 글자만). 탭이 없으면 빈 목록이라 아무것도 안 그린다.
-    const extraTopTabButtons = extraTopTabs.map((tab) => (
+    const renderExtraTopTabButton = (tab: ExtraTopTab) => (
       <button
         key={`extra-${tab.key}`}
         type="button"
@@ -4770,7 +4770,10 @@ export default function UnifiedDetailView({
       >
         {tab.label}
       </button>
-    ));
+    );
+    // 자리 — 지정이 없으면 분야 알약 앞, "afterDomains" 면 분야 알약 뒤. 둘 다 「탭 편집」 대상은 아니다(분야 알약 목록 밖).
+    const extraTopTabButtons = extraTopTabs.filter((tab) => tab.placement !== "afterDomains").map(renderExtraTopTabButton);
+    const afterDomainTopTabButtons = extraTopTabs.filter((tab) => tab.placement === "afterDomains").map(renderExtraTopTabButton);
     // 「히스토리」·「파일」 알약 — 추가 탭 단추와 같은 모양. 합친 탭이 꺼져 있으면 null 이라 아무것도 안 그린다.
     // 관리자 「탭 편집」 모드에서도 이 두 알약은 편집 대상이 아니라 그대로 있다(분야 알약 목록 밖).
     const unifiedTabButtons = unifiedOn
@@ -5006,6 +5009,7 @@ export default function UnifiedDetailView({
                       </button>
                     );
                   })}
+                  {afterDomainTopTabButtons}
                   {isAdmin && topTabEditMode && (
                     <button
                       type="button"

@@ -335,6 +335,8 @@ export interface ExtraTopTab {
   /** 탭에 뜨는 글자. */
   label: string;
   Component: React.ComponentType<ExtraTopTabProps>;
+  /** 탭 자리. 안 주면 분야 탭 앞(원래 자리), "afterDomains" 면 분야 탭들 뒤(「＋ 새 분야」 단추 앞). */
+  placement?: "afterDomains";
 }
 
 /** 앱이 주는 분야 연결부 — 키·이름은 상세창이 분야 묶음에서 채운다. */
@@ -363,10 +365,22 @@ export type UnifiedHistoryGroupContext = {
   rowsLoadFailed: boolean;
 };
 
+/** 분야 묶음이 아닌 기록 하나(예: 분야 뒤 추가 탭의 저장 기록). */
+export type UnifiedHistoryExtraSource = {
+  /** 고유 키 — 분야 묶음 키와 겹치면 붙이지 않는다. */
+  key: string;
+  /** 단추·딱지에 쓰는 이름. */
+  label: string;
+  /** null 을 돌려주면 뺀다. */
+  source: (ctx: Omit<UnifiedHistoryGroupContext, "group" | "rows">) => UnifiedHistorySourceSpec | null;
+};
+
 /** 「히스토리」 탭 하나로 합칠 때 앱이 바꿔 끼우는 설정. */
 export type UnifiedHistoryConfig = {
   /** 분야 묶음 키별로 연결부를 바꿔 끼운다. null 을 돌려주면 그 분야는 통합 히스토리에서 뺀다. */
   sources?: Record<string, (ctx: UnifiedHistoryGroupContext) => UnifiedHistorySourceSpec | null>;
+  /** 분야 묶음이 아닌 기록 — 분야들 뒤에 준 순서대로 붙는다. 안 주면 예전과 같다. */
+  extraSources?: UnifiedHistoryExtraSource[];
   /** 이 앱에서는 보기만 하는 분야 묶음 키 — 연결부의 writable 을 거짓으로 덮는다. */
   readOnlyGroups?: string[];
   /** 새 글의 출처 값. 기본 "erp". */
