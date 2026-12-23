@@ -224,6 +224,7 @@ export type {
   ExtraTopTab,
   ExtraTopTabProps,
   UnifiedHistoryConfig,
+  UnifiedHistoryExtraSource,
   UnifiedHistoryGroupContext,
   UnifiedHistorySourceSpec,
   CertReportEdition,
