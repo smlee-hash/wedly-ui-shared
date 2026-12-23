@@ -35,7 +35,7 @@ import { collapseMirrorBasicFields, isCommonBasicLabel } from "../unified/sectio
 import { applyTabConfig } from "./lib/unified-tab-config";
 import type { BasicRecord, BasicRestoreOriginal } from "./adapter-types";
 import { saveFailureKindOf } from "./adapter-types";
-import type { UnifiedDetailAdapter } from "./adapter-types";
+import type { ExtraTopTab, UnifiedDetailAdapter } from "./adapter-types";
 import { UnifiedHistoryTab, type UnifiedHistoryTabSource } from "./UnifiedHistoryTab";
 import {
   buildDetailHistorySources,
@@ -60,6 +60,11 @@ const UNIFIED_HISTORY_TAB = "__unified__:history";
 const UNIFIED_FILES_TAB = "__unified__:files";
 // 통합 히스토리를 켰을 때 분야 안에서 숨길 하위 탭 — 매번 새 배열을 만들지 않게 한 번만 둔다.
 const HIDDEN_HISTORY_SUBTABS: string[] = ["history"];
+// 앱이 더한 「추가 위쪽 탭」의 활성 값 — 분야 키·"__basic__"·"__unified__:" 와 겹치지 않게 접두를 붙인다.
+const EXTRA_TOP_TAB_PREFIX = "__extra__:";
+function extraTopTabValue(key: string): TopTab {
+  return `${EXTRA_TOP_TAB_PREFIX}${key}`;
+}
 type SubTab = "history" | "contract" | "settlement" | "refund" | "meetings" | "files"; // 경정청구 분야 하위 탭
 /** 상세창 공용 하위 탭 키인지. 커스텀 패널이 돌려주는 값을 그대로 믿지 않으려고 쓴다. */
 function isSubTabKey(v: string): v is SubTab {
@@ -2535,6 +2540,11 @@ export default function UnifiedDetailView({
   );
   // 통합 탭을 보다가 어댑터가 바뀌어 꺼지면 기본정보로 — 렌더 중에 맞춰 빈 화면이 한 번도 안 보이게 한다.
   if (!unifiedOn && activeTab.startsWith(UNIFIED_TAB_PREFIX)) setActiveTab("__basic__");
+  // 앱별 추가 위쪽 탭 — 비어 있으면 아래 단추·내용 자리가 아무것도 그리지 않는다(다른 앱 화면 불변). 켜진 것은 activeExtraTab.
+  const extraTopTabs: ExtraTopTab[] = isNew ? [] : (adapter.components.extraTopTabs ?? []);
+  const activeExtraTab = extraTopTabs.find((tab) => extraTopTabValue(tab.key) === activeTab);
+  // 켜 둔 추가 탭이 사라지면(어댑터가 바뀜 등) 분야 탭처럼 다뤄져 빈 화면이 된다 — 합친 탭과 같은 규칙으로 기본정보로.
+  if (!activeExtraTab && activeTab.startsWith(EXTRA_TOP_TAB_PREFIX)) setActiveTab("__basic__");
   // 합친 「히스토리」 탭에서 지금 눌린 분야 단추와 직접 고른 기록할 곳 — 탭이 사라졌다 다시 생겨도(위 탭 이동) 이어 가려고
   // 부모가 들고 있다. 히스토리 탭이 알려 주는 대로 맞추고, 탭을 새로 그릴 때 처음 값으로 되돌려 준다.
   // 말풍선으로 열면 자기 분야 단추가 눌린 채 열린다(그 분야가 목록에 없으면 부품이 「전체」로 본다). 그 밖에는 「전체」·고른 곳 없음.
@@ -3190,6 +3200,22 @@ export default function UnifiedDetailView({
               );
             })}
 
+            {/* 앱별 추가 탭 — 분야 알약 뒤에 같은 모양으로. 분야 목록 밖이라 탭 편집 모드에서도 편집 대상이 아니고 자리를 지킨다. */}
+            {extraTopTabs.map((tab) => (
+              <button
+                key={`extra-${tab.key}`}
+                type="button"
+                onClick={() => setActiveTab(extraTopTabValue(tab.key))}
+                className={`px-3 py-1.5 rounded-full text-[14px] sm:text-[13px] font-semibold whitespace-nowrap transition-colors inline-flex items-center gap-1.5 flex-shrink-0 ${
+                  activeTab === extraTopTabValue(tab.key)
+                    ? "bg-wedly-bg-blue text-wedly-accent-ink"
+                    : "text-wedly-t2 hover:bg-wedly-bg-gray hover:text-wedly-t2"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+
             {/* 새 분야 추가 — 편집 모드에서만. 누르면 빈 분야가 생기고, 이름은 바로 옆 입력칸에서 바꾼다. */}
             {isAdmin && topTabEditMode && (
               <button
@@ -3229,7 +3255,7 @@ export default function UnifiedDetailView({
         </div>
 
         {/* ── 탭 바 바로 아래 풀폭 고정 서브 바 (ModalSubHeader) — 스크롤·탭 전환과 무관하게 상단 고정 ── */}
-        {adapter.components.ModalSubHeader && (
+        {adapter.components.ModalSubHeader && !activeExtraTab && (
           <div className="flex-shrink-0 empty:hidden">
             <adapter.components.ModalSubHeader row={row} />
           </div>
@@ -3238,7 +3264,7 @@ export default function UnifiedDetailView({
         {/* ── 본문 ── */}
         <div className={unifiedHistoryFixed ? "flex-1 min-h-0 flex flex-col overflow-hidden" : "flex-1 min-h-0 overflow-y-auto"}>
           {/* 오류 */}
-          {error && (
+          {error && !activeExtraTab && (
             <div className="p-6">
               <div className="rounded-xl border border-wedly-bd-red bg-wedly-bg-red px-4 py-3 text-[13px] text-wedly-red-ink">
                 {error}
@@ -3317,6 +3343,17 @@ export default function UnifiedDetailView({
             </div>
           )}
 
+          {/* 앱별 추가 탭 — 켜졌을 때만 그려 누를 때만 자료를 부른다. 분야 행을 못 불러와도 그린다(받는 값이 기준 행뿐).
+              key 에 업체(entryId)를 함께 — 다른 업체로 바뀌면 새로 그려 옛 업체 자료가 남지 않게. */}
+          {activeExtraTab && (
+            <activeExtraTab.Component
+              key={`${activeExtraTab.key}:${entryId}`}
+              primaryRow={row as Record<string, unknown>}
+              entryId={entryId}
+              isAdmin={isAdmin}
+            />
+          )}
+
           {/* 새 분야 탭(관리자가 만든 분야) — 칸 추가·값 입력 패널. 분야 데이터 로딩과 무관하게 바로 표시. */}
           {!error && activeTab !== "__basic__" && !activeTab.startsWith(UNIFIED_TAB_PREFIX) && customIdSet.has(activeTab) && currentGroup && (
             <div className="flex flex-col h-full">
@@ -3337,7 +3374,7 @@ export default function UnifiedDetailView({
           )}
 
           {/* 기존 분야 그룹 탭 */}
-          {!error && activeTab !== "__basic__" && !activeTab.startsWith(UNIFIED_TAB_PREFIX) && !customIdSet.has(activeTab) && (
+          {!error && !activeExtraTab && activeTab !== "__basic__" && !activeTab.startsWith(UNIFIED_TAB_PREFIX) && !customIdSet.has(activeTab) && (
             <>
               {loading && <Spinner />}
               {!loading && currentGroup && (

@@ -942,3 +942,48 @@ describe("buildDetailHistorySources — 점 색 자리", () => {
     expect(sourceOf(buildDetailHistorySources(input), CERT.key).dotIndex).toBeUndefined();
   });
 });
+
+describe("buildDetailHistorySources — 분야 묶음이 아닌 기록(extraSources)", () => {
+  const spec = (writable = false): UnifiedHistorySourceSpec => ({ adapter: fakeListAdapter(), writable, poll: false });
+
+  it("분야들 뒤에 준 순서대로 붙고, 지금 행을 읽는 정보를 받는다", () => {
+    const seen: string[] = [];
+    const { input } = make({
+      groups: [TAX, GOV],
+      config: {
+        extraSources: [
+          { key: "bookkeeping", label: "기장", source: (ctx) => { seen.push(`${ctx.entryId}|${ctx.currentUserName}|${ctx.rowsLoadFailed}|${String(ctx.getPrimaryRow?.()["_id"])}`); return spec(); } },
+          { key: "extra-2", label: "둘째", source: () => spec(true) },
+        ],
+      },
+    });
+    const result = buildDetailHistorySources(input);
+    expect(keysOf(result)).toEqual(["tax-amendment", "government-subsidy", "bookkeeping", "extra-2"]);
+    expect(sourceOf(result, "bookkeeping")).toMatchObject({ label: "기장", writable: false });
+    expect(sourceOf(result, "extra-2").writable).toBe(true);
+    expect(seen).toEqual(["main-1|홍길동|false|main-1"]);
+  });
+
+  it("null 이면 빠지고, 분야 키와 겹치면 분야가 이기며, readOnlyGroups 에 들면 쓸 수 없다", () => {
+    const { input } = make({
+      groups: [TAX, GOV],
+      config: {
+        readOnlyGroups: ["extra-2"],
+        extraSources: [
+          { key: "none", label: "없음", source: () => null },
+          { key: "government-subsidy", label: "겹침", source: () => spec(true) },
+          { key: "extra-2", label: "둘째", source: () => spec(true) },
+        ],
+      },
+    });
+    const result = buildDetailHistorySources(input);
+    expect(keysOf(result)).toEqual(["tax-amendment", "government-subsidy", "extra-2"]);
+    expect(sourceOf(result, "government-subsidy").label).toBe("정부지원금");
+    expect(sourceOf(result, "extra-2").writable).toBe(false);
+  });
+
+  it("안 주면 예전과 같다", () => {
+    const { input } = make({ groups: [TAX, GOV] });
+    expect(keysOf(buildDetailHistorySources(input))).toEqual(["tax-amendment", "government-subsidy"]);
+  });
+});
