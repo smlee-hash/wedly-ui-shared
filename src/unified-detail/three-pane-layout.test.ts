@@ -309,7 +309,7 @@ describe("접이식 손잡이 — 화살표 방향과 접힘 시인성", () => {
     const view = src;
     // 가운데 분야 탭 줄 — 2분할도 한 줄 고정(h-12). 줄바꿈(min-h-12/flex-wrap)은 쓰지 않는다(2026-09-02 사장님).
     expect(view).toContain('bg-wedly-bg-gray border-b border-wedly-bd/60 flex-shrink-0 ${mergeBasic ? "px-4 h-12" : "px-3 sm:px-6 h-12"}');
-    expect(view).toContain('<TabRowScroller className={`flex items-center ${mergeBasic ? "gap-0.5" : "gap-1"} flex-1 min-w-0 overflow-x-auto`}>');
+    expect(view).toContain('<TabRowScroller arrows={!topTabEditMode} className={`flex items-center ${mergeBasic ? "gap-0.5" : "gap-1"} flex-1 min-w-0 overflow-x-auto`}>');
     expect(view).toContain('${mergeBasic ? "px-2" : "px-3"} py-1.5 rounded-full');
     expect(view).not.toContain("min-h-12 py-1.5");
     expect(view).not.toContain('${mergeBasic ? "flex-wrap" : "overflow-x-auto"}');

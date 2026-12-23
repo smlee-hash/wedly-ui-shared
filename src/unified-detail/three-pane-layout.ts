@@ -114,7 +114,7 @@ export function sidePaneClass(
 export function modalBoxClass(narrowSwitch: boolean, mergeBasic: boolean, railOpen: boolean): string {
   if (narrowSwitch) return "";
   if (mergeBasic && !railOpen) {
-    // 38.4vw = 96vw × 0.4, 788 = 744(가운데 하한) + 44(손잡이). 접힘 상자는 늘 788 이다.
+    // 38.4vw = 96vw × 0.4, 788 = 744(탭 10개가 다 보이는 폭) + 44(손잡이). 접힘 상자는 늘 788 이다(1024px 이상에서만 켜져 화면을 안 넘는다).
     // 폭 전환 애니메이션은 일부러 안 건다 — 가운데 칸이 flex-1 로 바뀌는 동시에 상자가 줄면 칸이 순간 커졌다 줄어 튄다(코덱스 지적).
     return "sm:w-[max(calc(38.4vw_+_44px),788px)] sm:h-[94vh] sm:max-w-[788px] sm:max-h-[94vh] sm:rounded-2xl";
   }

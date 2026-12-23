@@ -4940,7 +4940,7 @@ export default function UnifiedDetailView({
               {/* 분야 탭 줄 — 3분할에서는 오른쪽 패널 맨 위로(원래 상세창 모습을 통째로 오른쪽에). */}
               {/* 2분할(mergeBasic)도 한 줄 고정 — 넘치면 가로 스크롤, 알약만 px-2(2026-09-02 사장님 「둘째 줄로 내려가면 안 된다」). 그 외 앱은 문자열 그대로. */}
               <div className={`flex items-center gap-1 bg-wedly-bg-gray border-b border-wedly-bd/60 flex-shrink-0 ${mergeBasic ? "px-4 h-12" : "px-3 sm:px-6 h-12"}`}>
-                <TabRowScroller className={`flex items-center ${mergeBasic ? "gap-0.5" : "gap-1"} flex-1 min-w-0 overflow-x-auto`}>
+                <TabRowScroller arrows={!topTabEditMode} className={`flex items-center ${mergeBasic ? "gap-0.5" : "gap-1"} flex-1 min-w-0 overflow-x-auto`}>
                   {mergeBasic && (
                     <>
                       <button

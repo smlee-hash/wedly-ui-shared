@@ -32,10 +32,10 @@ function resize(values: { client: number; scroll: number; left?: number }) {
   el.scrollLeft = values.left ?? 0;
   act(() => { el.dispatchEvent(new Event("scroll", { bubbles: true })); });
 }
-function show(values: { client: number; scroll: number; left?: number }) {
+function show(values: { client: number; scroll: number; left?: number }, arrows?: boolean) {
   act(() => {
     root.render(
-      <TabRowScroller className="flex gap-1" data-row="">
+      <TabRowScroller arrows={arrows} className="flex gap-1" data-row="">
         <button type="button">기본정보</button>
         <button type="button">기장</button>
       </TabRowScroller>,
@@ -73,6 +73,12 @@ describe("TabRowScroller — 탭 줄이 넘칠 때만 끝에 화살표", () => {
     expect(press(left()).mock.calls[0][0].left).toBeLessThan(0);
     resize({ client: 578, scroll: 689, left: 50 });
     expect([...host.querySelectorAll("button[aria-label]")].map((b) => b.getAttribute("aria-label"))).toEqual(["왼쪽 탭 더 보기", "오른쪽 탭 더 보기"]);
+  });
+
+  it("탭 편집 중(arrows=false)에는 넘쳐도 화살표를 띄우지 않는다 — 끝에서 「＋ 새 분야」를 잘못 누르지 않게", () => {
+    show({ client: 578, scroll: 689, left: 50 }, false);
+    expect(left()).toBeNull();
+    expect(right()).toBeNull();
   });
 
   it("1px 의 반올림 차이로는 화살표를 띄우지 않는다", () => {

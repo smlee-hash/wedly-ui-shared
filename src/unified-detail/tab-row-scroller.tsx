@@ -8,8 +8,9 @@ const STEP = 220; // 한 번에 탭 두세 개만큼
  * 한 줄 탭이 칸보다 길 때만 양 끝에 「더 보기」 화살표를 띄우는 가로 스크롤 줄.
  * 막대가 숨는 화면에서도 오른쪽에 탭이 더 있음을 알 수 있게 한다. 다 들어가면 아무것도 그리지 않는다.
  * 탭은 이 줄의 바로 아래 자식으로 둔다(화살표는 줄 밖 겹침이라 자식 순서를 안 바꾼다).
+ * arrows=false: 탭 편집 중에는 화살표를 끈다 — 끝에서 화살표가 사라진 자리를 한 번 더 누르면 「＋ 새 분야」가 눌려 바로 저장된다.
  */
-export function TabRowScroller({ className, children, ...rest }: HTMLAttributes<HTMLDivElement>) {
+export function TabRowScroller({ arrows = true, className, children, ...rest }: HTMLAttributes<HTMLDivElement> & { arrows?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState({ left: false, right: false });
 
@@ -50,8 +51,8 @@ export function TabRowScroller({ className, children, ...rest }: HTMLAttributes<
       <div {...rest} ref={ref} onScroll={measure} className={`motion-safe:scroll-smooth ${className ?? ""}`}>
         {children}
       </div>
-      {more.left && arrow("left")}
-      {more.right && arrow("right")}
+      {arrows && more.left && arrow("left")}
+      {arrows && more.right && arrow("right")}
     </div>
   );
 }
