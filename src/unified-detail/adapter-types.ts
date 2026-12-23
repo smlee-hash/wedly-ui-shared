@@ -200,6 +200,26 @@ export function saveFailureKindOf(e: unknown): string {
   return typeof k === "string" ? k : "permanent";
 }
 
+/** 앱이 준 「추가 위쪽 탭」 내용이 받는 값. */
+export interface ExtraTopTabProps {
+  /** 상세창이 받은 row 그대로. */
+  primaryRow: Record<string, unknown>;
+  /** row._id 를 글자로(없으면 ""). */
+  entryId: string;
+  isAdmin: boolean;
+}
+
+/** 위쪽 탭 줄에 앱이 더하는 탭 하나. */
+export interface ExtraTopTab {
+  /** 영문·숫자·- 만 쓰는 고유 이름(활성 값 `__extra__:<key>` 에 들어간다). */
+  key: string;
+  /** 탭에 뜨는 글자. */
+  label: string;
+  Component: React.ComponentType<ExtraTopTabProps>;
+  /** 탭 자리(ERP 갈래와 같은 모양). 이 갈래는 이 값과 상관없이 늘 분야 탭들 뒤에 그린다. */
+  placement?: "afterDomains";
+}
+
 /** 앱이 주는 분야 연결부 — 키·이름은 상세창이 분야 묶음에서 채운다. */
 export type UnifiedHistorySourceSpec = Omit<UnifiedHistoryTabSource, "key" | "label">;
 
@@ -294,6 +314,9 @@ export interface UnifiedDetailAdapter {
     BasicInfoExtra?: React.ComponentType<{ row: Record<string, unknown> }>;
     /** 분야별 히스토리를 「히스토리」 탭 하나로 합친다(NO.847). 미지정이면 기존 분야별 히스토리 그대로(일루아 불변). */
     unifiedHistory?: UnifiedHistoryConfig;
+    /** 위쪽 탭 줄의 분야 탭들 뒤(「＋ 새 분야」 앞)에 붙는 앱별 탭 — 탭을 눌렀을 때만 내용을 그린다.
+     *  켜진 동안 본문은 그 내용만이다(ModalSubHeader·분야 본문 없음). 미지정이면 아무것도 안 바뀐다. 신규 등록 화면에는 붙지 않는다. */
+    extraTopTabs?: ExtraTopTab[];
   };
 
   /** 자기 도메인(경정청구) 파일 탭 칸 정의 목록 */

@@ -216,6 +216,8 @@ export type {
   FileMetaLite,
   SectionPanelProps,
   UnsavedBridge,
+  ExtraTopTab,
+  ExtraTopTabProps,
   UnifiedHistoryConfig,
   UnifiedHistoryGroupContext,
   UnifiedHistorySourceSpec,
