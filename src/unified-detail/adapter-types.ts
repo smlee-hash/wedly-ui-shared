@@ -335,6 +335,8 @@ export interface ExtraTopTab {
   /** 탭에 뜨는 글자. */
   label: string;
   Component: React.ComponentType<ExtraTopTabProps>;
+  /** 탭 자리. 안 주면 분야 탭 앞(원래 자리), "afterDomains" 면 분야 탭들 뒤(「＋ 새 분야」 단추 앞). */
+  placement?: "afterDomains";
 }
 
 /** 앱이 주는 분야 연결부 — 키·이름은 상세창이 분야 묶음에서 채운다. */
