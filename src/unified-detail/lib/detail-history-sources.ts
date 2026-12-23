@@ -243,5 +243,23 @@ export function buildDetailHistorySources(input: DetailHistorySourcesInput): Det
     if (!bizno) ownFieldKeys.push(group.key);
   }
 
+  // 6 분야 묶음이 아닌 기록(앱이 준 추가 탭의 기록)은 분야들 뒤에 붙인다. 이미 있는 분야 키와 겹치면 분야가 이긴다.
+  for (const extra of config.extraSources ?? []) {
+    if (groups.some((g) => g.key === extra.key) || sources.some((s) => s.key === extra.key)) continue;
+    const spec = extra.source({
+      allRows,
+      primaryRow,
+      getPrimaryRow: currentRow,
+      entryId,
+      isAdmin,
+      currentUserName,
+      onSaved,
+      adapter,
+      rowsLoadFailed,
+    });
+    if (spec === null) continue;
+    sources.push({ ...spec, key: extra.key, label: extra.label, writable: spec.writable && !readOnlyKeys.has(extra.key) });
+  }
+
   return { sources: sources.map(withDotIndex), ownFieldKeys };
 }
