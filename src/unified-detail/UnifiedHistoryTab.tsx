@@ -90,6 +90,8 @@ export type UnifiedHistoryTabProps = {
   onSent?: (text: string, domain: string) => void | Promise<void>;
   /** 쓸 수 없는 분야 단추일 때의 안내. 없으면 기본 문구. */
   foreignWriteHint?: (filterDomain: string, composeDomain: string) => ReactNode;
+  /** 기록 본문 아래에 앱이 붙이는 줄(예: ERP 의 통화 정보·녹음 재생). 원래 기록 id 는 item.originalId 다. 없으면 안 그린다. */
+  itemFooter?: (item: MergedHistoryItem) => ReactNode;
 };
 
 /** 분야 점 색 — 분야가 정한 자리(dotIndex)가 있으면 그 색, 없으면 sources 순서대로 돌려 쓴다. */
@@ -167,6 +169,7 @@ export function UnifiedHistoryTab({
   composerActions,
   onSent,
   foreignWriteHint,
+  itemFooter,
 }: UnifiedHistoryTabProps) {
   // 앱이 확인·안내 창을 안 주면 탭 안 WEDLY 창을 쓴다 — 브라우저 기본 창은 제목이 없다. 앱 창이 있으면 그것만 부른다.
   const tabDialog = useHistoryTabDialog();
@@ -315,6 +318,14 @@ export function UnifiedHistoryTab({
     );
     return badges.length > 0 ? badges : null;
   };
+
+  // ── 본문 아래 앱 줄 — 합친 항목(원래 기록 id·분야 포함)을 넘긴다. 아직 모르는 기록이면 그리지 않는다 ──
+  const panelItemFooter = itemFooter
+    ? (c: UnifiedComment): ReactNode => {
+        const item = byId.get(c.id) ?? adapter.findItem(c.id);
+        return item ? itemFooter(item) : null;
+      }
+    : undefined;
 
   // ── 고치기·지우기 — 그 기록이 든 분야 하나로만 보낸다 ──
   const ownerOf = (c: UnifiedComment) => {
@@ -602,6 +613,7 @@ export function UnifiedHistoryTab({
           // 단추를 눌러도 패널을 다시 만들지 않는다 — 치던 글·스크롤이 남게 목록만 씨앗으로 바꾼다.
           seedComments={seedComments}
           itemBadges={itemBadges}
+          itemFooter={panelItemFooter}
           canModifyItem={canModifyItem}
           beforeModify={beforeModify}
           deleteConfirm={deleteConfirm}

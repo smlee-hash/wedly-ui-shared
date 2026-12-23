@@ -6,6 +6,7 @@ import type React from "react";
 import type { CustomerDetailLite, DomainRowLite } from "./lib/customer-detail";
 import type { ColumnDef } from "../types/columns";
 import type { UnifiedComment } from "../unified/history-core";
+import type { MergedHistoryItem } from "../unified/unified-history";
 import type { SelectDropdownColorFamily } from "@wedly/detail-modal-shared";
 import type { ReportRegenStatus } from "./ReportRegenerateControl";
 import type { DomainGroup } from "./lib/domain-config";
@@ -389,6 +390,8 @@ export type UnifiedHistoryConfig = {
   sourceBadge?: { label: string; isForeign: (source?: string) => boolean };
   /** 쓸 수 없는 분야 단추를 볼 때 안내(UnifiedHistoryTab 의 foreignWriteHint 와 같은 꼴). */
   foreignWriteHint?: (filterDomain: string, composeDomain: string) => React.ReactNode;
+  /** 기록 본문 아래에 앱이 붙이는 줄(UnifiedHistoryTab 의 itemFooter 와 같은 꼴). 안 주면 예전과 같다. */
+  itemFooter?: (item: MergedHistoryItem) => React.ReactNode;
 };
 
 export interface UnifiedDetailAdapter {

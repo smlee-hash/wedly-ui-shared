@@ -102,6 +102,34 @@ const click = async (el: Element | null | undefined, what: string) => {
 };
 const composerTextarea = () => must(q("textarea"), "작성칸 입력칸") as HTMLTextAreaElement;
 
+describe("HistoryPanel — 본문 아래 앱 줄(itemFooter)", () => {
+  const FOOTER = "[data-history-footer]";
+
+  it("준 기록에만 본문 바로 아래에 보이고, null 이면 자리도 만들지 않는다", async () => {
+    const s = makeServer([MINE, OTHER]);
+    await render(s.adapter, { itemFooter: (c) => (c.id === MINE.id ? <span>통화 줄 {c.id}</span> : null) });
+    const mine = itemOf(MINE.text);
+    expect(mine.lastElementChild?.matches(FOOTER)).toBe(true);
+    expect(mine.lastElementChild?.textContent).toBe(`통화 줄 ${MINE.id}`);
+    expect(itemOf(OTHER.text).querySelector(FOOTER)).toBeNull();
+  });
+
+  it("고치는 중에는 감추고, 취소하면 다시 보인다", async () => {
+    const s = makeServer([MINE]);
+    await render(s.adapter, { itemFooter: () => <span>통화 줄</span> });
+    await click(q(EDIT), "수정 단추");
+    expect(q(FOOTER)).toBeNull();
+    await click(qAll("button").find((b) => b.textContent?.trim() === "취소"), "취소 단추");
+    expect(q(FOOTER)?.textContent).toBe("통화 줄");
+  });
+
+  it("안 넘기면 아무것도 그리지 않는다", async () => {
+    const s = makeServer([MINE, OTHER]);
+    await render(s.adapter);
+    expect(q(FOOTER)).toBeNull();
+  });
+});
+
 describe("HistoryPanel — 합친 히스토리용 선택 속성", () => {
   it("itemBadges 결과가 각 기록의 이름 바로 뒤, 출처 딱지보다 앞에 보인다", async () => {
     const s = makeServer([OTHER, FOREIGN]);

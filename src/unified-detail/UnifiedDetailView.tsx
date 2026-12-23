@@ -4509,6 +4509,7 @@ export default function UnifiedDetailView({
               enableImagePaste
               sourceBadge={unifiedCfg.sourceBadge ?? DEFAULT_UNIFIED_SOURCE_BADGE}
               foreignWriteHint={unifiedCfg.foreignWriteHint}
+              itemFooter={unifiedCfg.itemFooter}
               draftId={entryId}
             />
           </div>
