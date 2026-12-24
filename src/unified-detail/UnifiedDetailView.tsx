@@ -54,7 +54,7 @@ import { basicFieldOptionsFromRow, isCommonBasicLabel } from "../unified/section
 import { applyTabConfig } from "./lib/unified-tab-config";
 import type { AddressEditContextV1, AddressEditObservationV1, AddressEditPreparation, AddressEditSaveResult, AddressRevisionToken, AddressSaveExecution, AddressSourceTable, AddressUnsavedAttemptOwnership, AddressUnsavedEditOwnership, AtomicAddressSaveReceipt, BasicRecord, BasicRecovery, UnifiedDetailApi, UnsavedBridge } from "./adapter-types";
 import { saveFailureKindOf } from "./adapter-types";
-import type { ExtraTopTab, UnifiedDetailAdapter } from "./adapter-types";
+import type { ExtraTopTab, ExtraTopTabProps, UnifiedDetailAdapter } from "./adapter-types";
 import { TabRowScroller } from "./tab-row-scroller";
 import { modalBoxClass, narrowPaneTabs } from "./three-pane-layout";
 import { ThreePaneShell } from "./ThreePaneShell";
@@ -72,6 +72,10 @@ function isSubTabKey(v: string): v is SubTab {
 const EXTRA_TOP_TAB_PREFIX = "__extra__:";
 function extraTopTabValue(key: string): TopTab {
   return `${EXTRA_TOP_TAB_PREFIX}${key}`;
+}
+/** 추가 탭이 바로 뒤에 붙을 분야 키 — 자리를 분야로 정하지 않았으면 null. */
+function extraTopTabDomain(tab: ExtraTopTab): string | null {
+  return typeof tab.placement === "object" ? tab.placement.afterDomain : null;
 }
 /** 활성 값이 추가 위쪽 탭이면 그 탭의 key, 아니면 null. */
 function extraTopTabKeyOf(tab: TopTab): string | null {
@@ -429,6 +433,11 @@ function WideEmptyNote({ text }: { text: string }) {
 function StatusDot({ status, title }: { status: string | null | undefined; title?: string | null }) {
   const cls = getStatusDotClass(status ?? null);
   return <span className={`w-2 h-2 rounded-full inline-block flex-shrink-0 ${cls}`} title={(title === undefined ? status : title) ?? undefined} />;
+}
+
+/** 추가 위쪽 탭의 색점 — 앱이 준 훅을 이 조각 안에서 부른다(탭마다·업체마다 따로). */
+function ExtraTopTabDotView({ useDot, ...props }: ExtraTopTabProps & { useDot: NonNullable<ExtraTopTab["useDot"]> }) {
+  return <StatusDot {...useDot(props)} />;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -4770,12 +4779,20 @@ export default function UnifiedDetailView({
           activeTab === extraTopTabValue(tab.key) ? "bg-wedly-bg-blue text-wedly-accent-ink" : "text-wedly-t2 hover:bg-wedly-bg-gray hover:text-wedly-t2"
         }`}
       >
+        {tab.useDot && <ExtraTopTabDotView key={`${tab.key}:${entryId}`} useDot={tab.useDot} primaryRow={row} entryId={entryId} isAdmin={isAdmin} />}
         {tab.label}
       </button>
     );
-    // 자리 — 지정이 없으면 분야 알약 앞, "afterDomains" 면 분야 알약 뒤. 둘 다 「탭 편집」 대상은 아니다(분야 알약 목록 밖).
-    const extraTopTabButtons = extraTopTabs.filter((tab) => tab.placement !== "afterDomains").map(renderExtraTopTabButton);
+    // 자리 — 지정이 없으면 분야 알약 앞, "afterDomains" 면 분야 알약 뒤, { afterDomain } 이면 그 분야 알약 바로 뒤.
+    // 모두 「탭 편집」 대상은 아니다(분야 알약 목록 밖).
+    const extraTopTabButtons = extraTopTabs.filter((tab) => !tab.placement).map(renderExtraTopTabButton);
     const afterDomainTopTabButtons = extraTopTabs.filter((tab) => tab.placement === "afterDomains").map(renderExtraTopTabButton);
+    const shownDomainGroups = isAdmin && topTabEditMode ? orderedGroups : visibleGroups;
+    const besideDomainTopTabButtons = (domain: string) => extraTopTabs.filter((tab) => extraTopTabDomain(tab) === domain).map(renderExtraTopTabButton);
+    // 붙을 분야가 화면에 없는 탭 — 사라지지 않게 분야 알약 맨 앞에 둔다.
+    const strayTopTabButtons = extraTopTabs
+      .filter((tab) => { const domain = extraTopTabDomain(tab); return domain !== null && !shownDomainGroups.some((g) => g.key === domain); })
+      .map(renderExtraTopTabButton);
     // 「히스토리」·「파일」 알약 — 추가 탭 단추와 같은 모양. 합친 탭이 꺼져 있으면 null 이라 아무것도 안 그린다.
     // 관리자 「탭 편집」 모드에서도 이 두 알약은 편집 대상이 아니라 그대로 있다(분야 알약 목록 밖).
     const unifiedTabButtons = unifiedOn
@@ -4966,7 +4983,8 @@ export default function UnifiedDetailView({
                   {!mergeBasic && unifiedTabButtons}
                   {!mergeBasic && extraTopTabButtons}
                   {!mergeBasic && unifiedOn && <GroupDividerMark />}
-                  {(isAdmin && topTabEditMode ? orderedGroups : visibleGroups).map((group, gi) => {
+                  {strayTopTabButtons}
+                  {shownDomainGroups.flatMap((group, gi) => {
                     const rows = rowsOfGroup(detail, group);
                     const dot = firstNonEmpty(rows, dotStatusOf); // 점 색 — 차수 값 없는 분야는 회색
                     const status = firstNonEmpty(rows, (r) => r.status ?? null); // 마우스 올림 글자는 진행상태
@@ -4974,7 +4992,7 @@ export default function UnifiedDetailView({
                     const active = activeTab === group.key;
                     if (isAdmin && topTabEditMode) {
                       const hidden = topHidden.includes(group.key);
-                      return (
+                      return [
                         <div key={group.key} className={`flex items-center gap-0.5 bg-white border rounded-full pl-1 pr-1.5 py-0.5 flex-shrink-0 ${hidden ? "border-wedly-bd/40 opacity-50" : "border-wedly-bd"}`}>
                           <button type="button" onClick={() => moveTopTab(gi, -1)} disabled={gi === 0} title="왼쪽으로" className="px-1 text-[12px] text-wedly-muted disabled:opacity-30 hover:text-wedly-accent">◀</button>
                           <input
@@ -4993,10 +5011,11 @@ export default function UnifiedDetailView({
                           {customIdSet.has(group.key) && (
                             <button type="button" onClick={() => removeCustomDomain(group.key)} title="이 분야 삭제" className="ml-0.5 pl-1 text-[11px] text-wedly-red hover:text-wedly-red/80 border-l border-wedly-bd/60 whitespace-nowrap">삭제</button>
                           )}
-                        </div>
-                      );
+                        </div>,
+                        ...besideDomainTopTabButtons(group.key),
+                      ];
                     }
-                    return (
+                    return [
                       <button
                         key={group.key}
                         onClick={() => setActiveTab(group.key)}
@@ -5008,8 +5027,9 @@ export default function UnifiedDetailView({
                       >
                         <StatusDot status={hasData ? dot : undefined} title={hasData ? status : undefined} />
                         {group.label}
-                      </button>
-                    );
+                      </button>,
+                      ...besideDomainTopTabButtons(group.key),
+                    ];
                   })}
                   {afterDomainTopTabButtons}
                   {isAdmin && topTabEditMode && (
