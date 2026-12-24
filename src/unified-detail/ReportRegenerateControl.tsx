@@ -69,10 +69,8 @@ export function formatSeoulMinute(iso: string): string {
 }
 
 function logLine(log: ReportRegenStatus["logs"][number]): string {
-  const result =
-    log.status === "success" ? "성공"
-      : log.status === "failed" ? (log.reason ? `실패 — ${log.reason}` : "실패")
-        : "진행 중";
+  const label = log.status === "success" ? "성공" : log.status === "failed" ? "실패" : "진행 중";
+  const result = log.status !== "running" && log.reason ? `${label} — ${log.reason}` : label;
   return [formatSeoulMinute(log.createdAt), APP_LABEL[log.app] ?? log.app, log.actorName, result]
     .filter((part) => part !== "")
     .join(" · ");
@@ -350,6 +348,8 @@ export function ReportRegenMeta({ state }: { state: ReportRegenerateState }) {
 export function ReportRegenFeedback({ state }: { state: ReportRegenerateState }) {
   const { status, loading, running, runningText, limitReached, error, result, showLogs, loadStatus } = state;
   const checklistChanged = status?.checklistChanged === true && running == null;
+  // 성공했어도 읽지 못한 서류가 있으면 앱이 reason 에 적어 준다 — 창을 다시 열어도 보이게 마지막 기록에서 읽는다.
+  const lastNotice = running == null && status?.last?.status === "success" ? status.last.reason : null;
   const hasAny =
     checklistChanged ||
     Boolean(runningText) ||
@@ -357,6 +357,7 @@ export function ReportRegenFeedback({ state }: { state: ReportRegenerateState })
     Boolean(status?.disabledReason) ||
     Boolean(error) ||
     Boolean(result) ||
+    Boolean(lastNotice) ||
     Boolean(status && showLogs);
   if (!hasAny) return null;
 
@@ -393,6 +394,11 @@ export function ReportRegenFeedback({ state }: { state: ReportRegenerateState })
       {result?.kind === "success" && (
         <div role="status" className="rounded-lg border border-wedly-bd-green bg-wedly-bg-green px-3 py-2 text-[12px] text-wedly-green-ink">
           최신 리포트를 붙였습니다
+        </div>
+      )}
+      {lastNotice && (
+        <div role="status" className="break-words rounded-lg border border-wedly-gold bg-wedly-bg-yellow px-3 py-2 text-[12px] text-wedly-gold-ink">
+          {lastNotice}
         </div>
       )}
 

@@ -341,6 +341,39 @@ describe("ReportRegenerateControl — 끝남 전환", () => {
     expect(view.text()).not.toContain("다시 만들지 못했습니다");
   });
 
+  describe("성공했지만 읽지 못한 서류가 있을 때", () => {
+    const NOTICE = "읽지 못한 서류 1개: 메모.pdf(암호가 걸려 있습니다)";
+    const last = { id: "run-1", status: "success" as const, reason: NOTICE, finishedAt: NOW.toISOString() };
+    const notices = (view: { container: HTMLElement }) =>
+      Array.from(view.container.querySelectorAll('[role="status"]')).filter((el) => el.textContent === NOTICE).length;
+
+    it("끝나는 순간 성공 안내와 함께 보여 준다", async () => {
+      const load = vi
+        .fn<RegenAdapter["load"]>()
+        .mockResolvedValueOnce(makeStatus({ running: runningOf(NOW.toISOString()) }))
+        .mockResolvedValue(makeStatus({ last }));
+      const view = await mount({ load, start: vi.fn() });
+      expect(notices(view)).toBe(0);
+
+      await flush(5000);
+
+      expect(view.text()).toContain("최신 리포트를 붙였습니다");
+      expect(notices(view)).toBe(1);
+    });
+
+    it("창을 닫았다 다시 열어도 남아 있고, 다시 만드는 동안에는 숨긴다", async () => {
+      const reopened = await mount({ load: vi.fn(async () => makeStatus({ last })), start: vi.fn() });
+      expect(notices(reopened)).toBe(1);
+      expect(reopened.text()).not.toContain("최신 리포트를 붙였습니다");
+
+      const again = await mount({
+        load: vi.fn(async () => makeStatus({ last, running: runningOf(NOW.toISOString()) })),
+        start: vi.fn(),
+      });
+      expect(notices(again)).toBe(0);
+    });
+  });
+
   it("단추로 시작 → 진행 중 반영 → 끝남까지 이어지고 onSaved 는 한 번이다", async () => {
     const onSaved = vi.fn();
     const started = makeStatus({ used: 1, remaining: 1, running: runningOf(NOW.toISOString(), "파일 모으는 중") });
@@ -430,6 +463,7 @@ describe("ReportRegenerateControl — 기록 보기", () => {
     { id: "l3", createdAt: "2026-10-29T05:05:00Z", finishedAt: "2026-10-29T05:09:00Z", app: "erp", actorName: "홍길동", status: "success", reason: null },
     { id: "l2", createdAt: "2026-10-28T15:00:00Z", finishedAt: "2026-10-28T15:02:00Z", app: "hive", actorName: "김하이브", status: "failed", reason: "택스봇 응답 없음" },
     { id: "l1", createdAt: "2026-10-28T03:09:00Z", finishedAt: null, app: "erp", actorName: "이아영", status: "running", reason: null },
+    { id: "l0", createdAt: "2026-10-28T02:09:00Z", finishedAt: null, app: "erp", actorName: "이아영", status: "success", reason: "읽지 못한 서류 1개: 메모.pdf" },
   ];
 
   it("처음에는 접혀 있고, 누르면 한 줄씩 한국 시간·앱·이름·결과를 보여 준다", async () => {
@@ -443,6 +477,7 @@ describe("ReportRegenerateControl — 기록 보기", () => {
       "10/29 14:05 · ERP · 홍길동 · 성공",
       "10/29 00:00 · 하이브 · 김하이브 · 실패 — 택스봇 응답 없음",
       "10/28 12:09 · ERP · 이아영 · 진행 중",
+      "10/28 11:09 · ERP · 이아영 · 성공 — 읽지 못한 서류 1개: 메모.pdf",
     ]);
 
     await view.click(view.byText("기록 보기"));
