@@ -55,6 +55,7 @@ import { applyTabConfig } from "./lib/unified-tab-config";
 import type { AddressEditContextV1, AddressEditObservationV1, AddressEditPreparation, AddressEditSaveResult, AddressRevisionToken, AddressSaveExecution, AddressSourceTable, AddressUnsavedAttemptOwnership, AddressUnsavedEditOwnership, AtomicAddressSaveReceipt, BasicRecord, BasicRecovery, UnifiedDetailApi, UnsavedBridge } from "./adapter-types";
 import { saveFailureKindOf } from "./adapter-types";
 import type { ExtraTopTab, UnifiedDetailAdapter } from "./adapter-types";
+import { TabRowScroller } from "./tab-row-scroller";
 import { modalBoxClass, narrowPaneTabs } from "./three-pane-layout";
 import { ThreePaneShell } from "./ThreePaneShell";
 
@@ -4765,7 +4766,7 @@ export default function UnifiedDetailView({
         type="button"
         // 히스토리로 열기 효과와 같은 규칙으로 narrowPane 을 맞춘다 — 좁은 화면 전환에서도 이 탭 줄이 있는 칸이 보이게.
         onClick={() => { setActiveTab(extraTopTabValue(tab.key)); setNarrowPane(threePane && adapter.components.wideCenterPanel ? "center" : "side"); }}
-        className={`${mergeBasic ? "px-2.5" : "px-3"} py-1.5 rounded-full text-[14px] sm:text-[13px] font-semibold whitespace-nowrap transition-colors inline-flex items-center gap-1.5 flex-shrink-0 ${
+        className={`${mergeBasic ? "px-2" : "px-3"} py-1.5 rounded-full text-[14px] sm:text-[13px] font-semibold whitespace-nowrap transition-colors inline-flex items-center gap-1.5 flex-shrink-0 ${
           activeTab === extraTopTabValue(tab.key) ? "bg-wedly-bg-blue text-wedly-accent-ink" : "text-wedly-t2 hover:bg-wedly-bg-gray hover:text-wedly-t2"
         }`}
       >
@@ -4785,7 +4786,7 @@ export default function UnifiedDetailView({
             data-unified-tab={id}
             // 추가 탭과 같은 규칙으로 narrowPane 을 맞춘다 — 좁은 화면 전환에서도 이 탭 줄이 있는 칸이 보이게.
             onClick={() => { setActiveTab(tab); setNarrowPane(threePane && adapter.components.wideCenterPanel ? "center" : "side"); }}
-            className={`${mergeBasic ? "px-2.5" : "px-3"} py-1.5 rounded-full text-[14px] sm:text-[13px] font-semibold whitespace-nowrap transition-colors inline-flex items-center gap-1.5 flex-shrink-0 ${
+            className={`${mergeBasic ? "px-2" : "px-3"} py-1.5 rounded-full text-[14px] sm:text-[13px] font-semibold whitespace-nowrap transition-colors inline-flex items-center gap-1.5 flex-shrink-0 ${
               activeTab === tab ? "bg-wedly-bg-blue text-wedly-accent-ink" : "text-wedly-t2 hover:bg-wedly-bg-gray hover:text-wedly-t2"
             }`}
           >
@@ -4937,16 +4938,16 @@ export default function UnifiedDetailView({
     const sideContent = (
       <>
               {/* 분야 탭 줄 — 3분할에서는 오른쪽 패널 맨 위로(원래 상세창 모습을 통째로 오른쪽에). */}
-              {/* 2분할(mergeBasic)도 한 줄 고정 — 넘치면 가로 스크롤, 알약만 px-2.5(2026-09-02 사장님 「둘째 줄로 내려가면 안 된다」). 그 외 앱은 문자열 그대로. */}
+              {/* 2분할(mergeBasic)도 한 줄 고정 — 넘치면 가로 스크롤, 알약만 px-2(2026-09-02 사장님 「둘째 줄로 내려가면 안 된다」). 그 외 앱은 문자열 그대로. */}
               <div className={`flex items-center gap-1 bg-wedly-bg-gray border-b border-wedly-bd/60 flex-shrink-0 ${mergeBasic ? "px-4 h-12" : "px-3 sm:px-6 h-12"}`}>
-                <div className="flex items-center gap-1 flex-1 min-w-0 overflow-x-auto">
+                <TabRowScroller arrows={!topTabEditMode} className={`flex items-center ${mergeBasic ? "gap-0.5" : "gap-1"} flex-1 min-w-0 overflow-x-auto`}>
                   {mergeBasic && (
                     <>
                       <button
                         type="button"
                         // narrowPane 도 함께 맞춘다 — 넓은 화면에서 기본정보를 보다가 창을 좁히면 그 칸이 그대로 보이게(코덱스 지적).
                         onClick={() => { setActiveTab("__basic__"); setNarrowPane("basic"); }}
-                        className={`${mergeBasic ? "px-2.5" : "px-3"} py-1.5 rounded-full text-[14px] sm:text-[13px] font-semibold whitespace-nowrap transition-colors inline-flex items-center gap-1.5 flex-shrink-0 ${
+                        className={`${mergeBasic ? "px-2" : "px-3"} py-1.5 rounded-full text-[14px] sm:text-[13px] font-semibold whitespace-nowrap transition-colors inline-flex items-center gap-1.5 flex-shrink-0 ${
                           activeTab === "__basic__" ? "bg-wedly-bg-blue text-wedly-accent-ink" : "text-wedly-t2 hover:bg-wedly-bg-gray hover:text-wedly-t2"
                         }`}
                       >
@@ -4999,7 +5000,7 @@ export default function UnifiedDetailView({
                       <button
                         key={group.key}
                         onClick={() => setActiveTab(group.key)}
-                        className={`${mergeBasic ? "px-2.5" : "px-3"} py-1.5 rounded-full text-[14px] sm:text-[13px] font-semibold whitespace-nowrap transition-colors inline-flex items-center gap-1.5 flex-shrink-0 ${
+                        className={`${mergeBasic ? "px-2" : "px-3"} py-1.5 rounded-full text-[14px] sm:text-[13px] font-semibold whitespace-nowrap transition-colors inline-flex items-center gap-1.5 flex-shrink-0 ${
                           active
                             ? "bg-wedly-bg-blue text-wedly-accent-ink"
                             : "text-wedly-t2 hover:bg-wedly-bg-gray hover:text-wedly-t2"
@@ -5021,7 +5022,7 @@ export default function UnifiedDetailView({
                       ＋ 새 분야
                     </button>
                   )}
-                </div>
+                </TabRowScroller>
                 {(mergeBasic || isAdmin) && (
                 <div className="flex-shrink-0 flex items-center gap-1.5 ml-2">
                   {mergeBasic && <div ref={setBasicToolsSlot} className={activeTab === "__basic__" ? "flex items-center gap-1.5" : "hidden"} />}
