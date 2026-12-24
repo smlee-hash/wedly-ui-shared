@@ -217,6 +217,7 @@ export type {
   SectionPanelProps,
   UnsavedBridge,
   ExtraTopTab,
+  ExtraTopTabDot,
   ExtraTopTabProps,
   UnifiedHistoryConfig,
   UnifiedHistoryExtraSource,
