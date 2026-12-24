@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, useEffect } from "react";
+import { act, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RowData } from "../collab/collab-table-core";
@@ -92,6 +92,8 @@ function makeRow(id = "row-1"): RowData {
 type AdapterOpts = {
   tabs?: ExtraTopTab[];
   unified?: boolean;
+  /** 저장된 탭 설정(관리자가 숨긴 분야 등). */
+  tabConfig?: Record<string, unknown>;
   loadDomainRows?: () => Promise<CustomerDetailLite>;
 };
 
@@ -99,7 +101,7 @@ function buildAdapter(opts: AdapterOpts = {}): UnifiedDetailAdapter {
   const api: Partial<UnifiedDetailApi> = {
     loadDomainRows: opts.loadDomainRows ?? (async () => detailOf()),
     getCachedDomainRows: () => null,
-    loadTabConfig: async () => ({ success: true, data: {} }),
+    loadTabConfig: async () => ({ success: true, data: opts.tabConfig ?? {} }),
     saveTabConfig: async () => {},
     loadColumnConfig: async () => ({ data: {} }),
     saveColumnConfig: async () => {},
@@ -355,5 +357,84 @@ describe("UnifiedDetailView(하이브 갈래) — 추가 위쪽 탭", () => {
 
     expect(buttonsByText(container, EXTRA_LABEL)).toHaveLength(0);
     expect(probeNodes(container)).toHaveLength(0);
+  });
+});
+
+// placement: { afterDomain } — 그 분야 알약 바로 뒤에 붙는 추가 탭(ERP 갈래와 같은 규칙).
+const BESIDE_KEY = "tax-amendment";
+const BESIDE: ExtraTopTab = { ...EXTRA, placement: { afterDomain: BESIDE_KEY } };
+const besideIndex = DOMAIN_GROUPS.findIndex((g) => g.key === BESIDE_KEY);
+
+describe("UnifiedDetailView(하이브 갈래) — 특정 분야 바로 뒤 추가 탭", () => {
+  it("그 분야 알약과 다음 분야 알약 사이에 붙고, 누르면 내용이 그려진다", async () => {
+    const { container } = await mountView(buildAdapter({ tabs: [PLAIN, BESIDE] }));
+
+    expect(besideIndex).toBeLessThan(GROUP_LABELS.length - 1);
+    expect(topBarOrder(container)).toEqual([
+      "기본정보", ...GROUP_LABELS.slice(0, besideIndex + 1), EXTRA_LABEL, ...GROUP_LABELS.slice(besideIndex + 1), "메모장",
+    ]);
+
+    await click(buttonByText(container, EXTRA_LABEL));
+    expect(probeNodes(container)).toHaveLength(1);
+  });
+
+  it("그 분야가 숨겨져 있으면 분야 알약 맨 앞에 붙는다(탭이 사라지지 않는다)", async () => {
+    const { container } = await mountView(buildAdapter({ tabs: [BESIDE], tabConfig: { topHidden: [BESIDE_KEY] } }));
+
+    expect(topBarOrder(container)).toEqual(["기본정보", EXTRA_LABEL, ...GROUP_LABELS.filter((_, i) => i !== besideIndex)]);
+  });
+
+  it("관리자 탭 편집 모드에서도 그 분야 편집 알약 바로 뒤이고 편집 대상이 아니다", async () => {
+    const { container } = await mountView(buildAdapter({ tabs: [BESIDE] }), { admin: true });
+
+    await click(container.querySelector('button[title="탭 편집 — 분야 탭 순서·이름 변경"]'));
+
+    const tab = buttonByText(container, EXTRA_LABEL);
+    expect(tab?.previousElementSibling?.querySelector("input")?.value).toBe(GROUP_LABELS[besideIndex]);
+    expect(tab?.nextElementSibling?.querySelector("input")?.value).toBe(GROUP_LABELS[besideIndex + 1]);
+  });
+});
+
+describe("UnifiedDetailView(하이브 갈래) — 추가 탭 색점(useDot)", () => {
+  const dotOf = (container: HTMLElement) => buttonByText(container, EXTRA_LABEL)?.querySelector("span.rounded-full") ?? null;
+
+  it("useDot 을 안 주면 점 없이 글자만 그린다", async () => {
+    const { container } = await mountView(buildAdapter({ tabs: [EXTRA] }));
+
+    expect(dotOf(container)).toBeNull();
+  });
+
+  it.each([
+    ["진행 글자는 파랑, 올림 글자는 따로", { status: "계약 진행", title: "계약완료(기장)" }, "bg-wedly-accent", "계약완료(기장)"],
+    ["값이 없으면 회색이고 올림 글자가 없다", { status: null }, "bg-wedly-bd", null],
+  ] as const)("%s", async (_name, dot, cls, title) => {
+    const { container } = await mountView(buildAdapter({ tabs: [{ ...EXTRA, useDot: () => dot }] }));
+
+    expect(dotOf(container)?.className.split(" ")).toContain(cls);
+    expect(dotOf(container)?.getAttribute("title")).toBe(title);
+  });
+
+  it("탭 내용과 같은 값을 받고, 훅으로 값이 바뀌면 점도 바뀌며, 업체가 바뀌면 새로 시작한다", async () => {
+    let mark: (v: string) => void = () => {};
+    const seen: ExtraTopTabProps[] = [];
+    const useDot = (props: ExtraTopTabProps) => {
+      const [status, setStatus] = useState<string | null>(null);
+      useEffect(() => {
+        seen.push(props);
+        mark = setStatus;
+      }, [props]);
+      return { status };
+    };
+    const adapter = buildAdapter({ tabs: [{ ...EXTRA, useDot }] });
+    const { container, row, rerender } = await mountView(adapter);
+    expect(seen.at(-1)).toEqual({ primaryRow: row, entryId: "row-1", isAdmin: false });
+    expect(dotOf(container)?.className).toContain("bg-wedly-bd");
+
+    await act(async () => mark("계약 진행"));
+    expect(dotOf(container)?.className).toContain("bg-wedly-accent");
+
+    await rerender(adapter, makeRow("row-2"));
+    expect(seen.at(-1)?.entryId).toBe("row-2");
+    expect(dotOf(container)?.className).toContain("bg-wedly-bd");
   });
 });

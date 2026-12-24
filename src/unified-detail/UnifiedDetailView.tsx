@@ -35,7 +35,7 @@ import { collapseMirrorBasicFields, isCommonBasicLabel } from "../unified/sectio
 import { applyTabConfig } from "./lib/unified-tab-config";
 import type { BasicRecord, BasicRestoreOriginal } from "./adapter-types";
 import { saveFailureKindOf } from "./adapter-types";
-import type { ExtraTopTab, UnifiedDetailAdapter } from "./adapter-types";
+import type { ExtraTopTab, ExtraTopTabProps, UnifiedDetailAdapter } from "./adapter-types";
 import { UnifiedHistoryTab, type UnifiedHistoryTabSource } from "./UnifiedHistoryTab";
 import {
   buildDetailHistorySources,
@@ -64,6 +64,10 @@ const HIDDEN_HISTORY_SUBTABS: string[] = ["history"];
 const EXTRA_TOP_TAB_PREFIX = "__extra__:";
 function extraTopTabValue(key: string): TopTab {
   return `${EXTRA_TOP_TAB_PREFIX}${key}`;
+}
+/** 추가 탭이 바로 뒤에 붙을 분야 키 — 자리를 분야로 정하지 않았으면 null. */
+function extraTopTabDomain(tab: ExtraTopTab): string | null {
+  return typeof tab.placement === "object" ? tab.placement.afterDomain : null;
 }
 type SubTab = "history" | "contract" | "settlement" | "refund" | "meetings" | "files"; // 경정청구 분야 하위 탭
 /** 상세창 공용 하위 탭 키인지. 커스텀 패널이 돌려주는 값을 그대로 믿지 않으려고 쓴다. */
@@ -127,6 +131,11 @@ function fmtDate(s: string | null): string {
 function StatusDot({ status, title }: { status: string | null | undefined; title?: string | null }) {
   const cls = getStatusDotClass(status ?? null);
   return <span className={`w-2 h-2 rounded-full inline-block flex-shrink-0 ${cls}`} title={(title === undefined ? status : title) ?? undefined} />;
+}
+
+/** 추가 위쪽 탭의 색점 — 앱이 준 훅을 이 조각 안에서 부른다(탭마다·업체마다 따로). */
+function ExtraTopTabDotView({ useDot, ...props }: ExtraTopTabProps & { useDot: NonNullable<ExtraTopTab["useDot"]> }) {
+  return <StatusDot {...useDot(props)} />;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -3064,6 +3073,28 @@ export default function UnifiedDetailView({
   // 통합 「히스토리」 탭은 바깥 본문이 아니라 목록 안쪽만 스크롤되게 높이를 고정한다 —
   // 안 그러면 자동 맨 아래 스크롤이 위쪽 분야 단추 줄을 ModalSubHeader 뒤로 밀어 올린다.
   const unifiedHistoryFixed = !error && unifiedOn && Boolean(unifiedCfg) && activeTab === UNIFIED_HISTORY_TAB;
+  // 앱별 추가 탭 단추 — 분야 알약과 같은 모양. 분야 목록 밖이라 탭 편집 모드에서도 편집 대상이 아니고 자리를 지킨다.
+  const renderExtraTopTabButton = (tab: ExtraTopTab) => (
+    <button
+      key={`extra-${tab.key}`}
+      type="button"
+      onClick={() => setActiveTab(extraTopTabValue(tab.key))}
+      className={`px-3 py-1.5 rounded-full text-[14px] sm:text-[13px] font-semibold whitespace-nowrap transition-colors inline-flex items-center gap-1.5 flex-shrink-0 ${
+        activeTab === extraTopTabValue(tab.key)
+          ? "bg-wedly-bg-blue text-wedly-accent-ink"
+          : "text-wedly-t2 hover:bg-wedly-bg-gray hover:text-wedly-t2"
+      }`}
+    >
+      {tab.useDot && <ExtraTopTabDotView key={`${tab.key}:${entryId}`} useDot={tab.useDot} primaryRow={row} entryId={entryId} isAdmin={isAdmin} />}
+      {tab.label}
+    </button>
+  );
+  const shownDomainGroups = isAdmin && topTabEditMode ? shownGroups : visibleGroups;
+  const besideDomainTopTabButtons = (domain: string) => extraTopTabs.filter((tab) => extraTopTabDomain(tab) === domain).map(renderExtraTopTabButton);
+  // 붙을 분야가 화면에 없는 탭 — 사라지지 않게 분야 알약 맨 앞에 둔다.
+  const strayTopTabButtons = extraTopTabs
+    .filter((tab) => { const domain = extraTopTabDomain(tab); return domain !== null && !shownDomainGroups.some((g) => g.key === domain); })
+    .map(renderExtraTopTabButton);
   return (
     <DetailLoadStateProvider rowsLoadFailed={rowsLoadFailed}>
     <FieldOptionsProvider value={adapter.fieldOptions}>
@@ -3154,7 +3185,8 @@ export default function UnifiedDetailView({
             )}
 
             {/* 분야 그룹 탭 — 저장된 순서·이름 반영. 관리자 편집 모드면 순서(◀▶)·이름 변경. */}
-            {(isAdmin && topTabEditMode ? shownGroups : visibleGroups).map((group, gi) => {
+            {strayTopTabButtons}
+            {shownDomainGroups.flatMap((group, gi) => {
               const rows = rowsOfGroup(detail, group);
               const dot = firstNonEmpty(rows, dotStatusOf); // 점 색 — 차수 값 없는 분야는 회색
               const status = firstNonEmpty(rows, (r) => r.status ?? null); // 마우스 올림 글자는 진행상태
@@ -3162,7 +3194,7 @@ export default function UnifiedDetailView({
               const active = activeTab === group.key;
               if (isAdmin && topTabEditMode) {
                 const hidden = topHidden.includes(group.key);
-                return (
+                return [
                   <div key={group.key} className={`flex items-center gap-0.5 bg-white border rounded-full pl-1 pr-1.5 py-0.5 flex-shrink-0 ${hidden ? "border-wedly-bd/40 opacity-50" : "border-wedly-bd"}`}>
                     <button type="button" onClick={() => moveTopTab(gi, -1)} disabled={gi === 0} title="왼쪽으로" className="px-1 text-[12px] text-wedly-muted disabled:opacity-30 hover:text-wedly-accent">◀</button>
                     <input
@@ -3181,10 +3213,11 @@ export default function UnifiedDetailView({
                     {customIdSet.has(group.key) && (
                       <button type="button" onClick={() => removeCustomDomain(group.key)} title="이 분야 삭제" className="ml-0.5 pl-1 text-[11px] text-wedly-red hover:text-wedly-red/80 border-l border-wedly-bd/60 whitespace-nowrap">삭제</button>
                     )}
-                  </div>
-                );
+                  </div>,
+                  ...besideDomainTopTabButtons(group.key),
+                ];
               }
-              return (
+              return [
                 <button
                   key={group.key}
                   onClick={() => setActiveTab(group.key)}
@@ -3196,25 +3229,13 @@ export default function UnifiedDetailView({
                 >
                   <StatusDot status={hasData ? dot : undefined} title={hasData ? status : undefined} />
                   {group.label}
-                </button>
-              );
+                </button>,
+                ...besideDomainTopTabButtons(group.key),
+              ];
             })}
 
-            {/* 앱별 추가 탭 — 분야 알약 뒤에 같은 모양으로. 분야 목록 밖이라 탭 편집 모드에서도 편집 대상이 아니고 자리를 지킨다. */}
-            {extraTopTabs.map((tab) => (
-              <button
-                key={`extra-${tab.key}`}
-                type="button"
-                onClick={() => setActiveTab(extraTopTabValue(tab.key))}
-                className={`px-3 py-1.5 rounded-full text-[14px] sm:text-[13px] font-semibold whitespace-nowrap transition-colors inline-flex items-center gap-1.5 flex-shrink-0 ${
-                  activeTab === extraTopTabValue(tab.key)
-                    ? "bg-wedly-bg-blue text-wedly-accent-ink"
-                    : "text-wedly-t2 hover:bg-wedly-bg-gray hover:text-wedly-t2"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+            {/* 자리를 따로 정하지 않은 앱별 추가 탭 — 분야 알약 뒤에. */}
+            {extraTopTabs.filter((tab) => extraTopTabDomain(tab) === null).map(renderExtraTopTabButton)}
 
             {/* 새 분야 추가 — 편집 모드에서만. 누르면 빈 분야가 생기고, 이름은 바로 옆 입력칸에서 바꾼다. */}
             {isAdmin && topTabEditMode && (
