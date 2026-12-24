@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, useEffect } from "react";
+import { act, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RowData } from "../collab/collab-table-core";
@@ -78,6 +78,8 @@ function makeRow(id = "row-1"): RowData {
 
 type AdapterOpts = {
   extraTopTabs?: ExtraTopTab[];
+  /** 저장된 탭 설정(관리자가 숨긴 분야 등). */
+  tabConfig?: Record<string, unknown>;
   /** 가운데 고정 조각(업무 현황) 유무 — 있어야 넓은 화면이 2분할(기본정보를 탭 줄에 합침)이 된다. 기본 있음. */
   centerPanel?: boolean;
 };
@@ -100,7 +102,7 @@ function buildAdapter(opts: AdapterOpts = {}): UnifiedDetailAdapter {
     api: {
       loadDomainRows: async () => detailOf(),
       getCachedDomainRows: () => null,
-      loadTabConfig: async () => ({ data: {} }),
+      loadTabConfig: async () => ({ data: opts.tabConfig ?? {} }),
       saveTabConfig: async () => {},
       loadColumnConfig: async () => ({ data: {} }),
       saveColumnConfig: async () => {},
@@ -496,5 +498,97 @@ describe("UnifiedDetailView — 분야 뒤 추가 탭(placement: afterDomains)",
     expect(buttonsByText(h.container, AFTER_LABEL)).toHaveLength(0);
     expect(afterNodes(h.container)).toHaveLength(0);
     expect(only(h.container, "기본정보").className).toContain(ACTIVE);
+  });
+});
+
+// placement: { afterDomain } — 그 분야 알약 바로 뒤에 붙는 추가 탭.
+const BESIDE: ExtraTopTab = { ...AFTER, placement: { afterDomain: OWN_DOMAIN } };
+const ownIndex = DOMAIN_GROUPS.findIndex((g) => g.key === OWN_DOMAIN);
+const BESIDE_LABELS = [...GROUP_LABELS.slice(0, ownIndex + 1), AFTER_LABEL, ...GROUP_LABELS.slice(ownIndex + 1)];
+
+describe("UnifiedDetailView — 특정 분야 바로 뒤 추가 탭(placement: { afterDomain })", () => {
+  it("그 분야 알약과 다음 분야 알약 사이에 붙고, 누르면 내용이 그려진다", async () => {
+    const h = await mountView(buildAdapter({ extraTopTabs: [BESIDE] }));
+
+    expect(ownIndex).toBeLessThan(GROUP_LABELS.length - 1);
+    expect(rowLabels(h.container)).toEqual(["기본정보", ...BESIDE_LABELS]);
+
+    await click(only(h.container, AFTER_LABEL));
+
+    expect(afterNodes(h.container)).toHaveLength(1);
+    expect(only(h.container, AFTER_LABEL).className).toContain(ACTIVE);
+  });
+
+  it("좁은 화면 전환에서도 같은 자리다", async () => {
+    const h = await mountView(buildAdapter({ extraTopTabs: [BESIDE] }), { desktop: false });
+
+    const row = only(h.container, AFTER_LABEL).parentElement;
+    if (!row) throw new Error("탭 줄이 없음");
+    expect(rowButtons(row).map((b) => b.textContent)).toEqual(BESIDE_LABELS);
+  });
+
+  it("그 분야가 숨겨져 있으면 분야 알약 맨 앞에 붙는다(탭이 사라지지 않는다)", async () => {
+    const h = await mountView(buildAdapter({ extraTopTabs: [BESIDE], tabConfig: { topHidden: [OWN_DOMAIN] } }));
+
+    const shown = GROUP_LABELS.filter((_, i) => i !== ownIndex);
+    expect(rowLabels(h.container)).toEqual(["기본정보", AFTER_LABEL, ...shown]);
+  });
+
+  it("관리자 탭 편집 모드에서도 그 분야 편집 알약 바로 뒤이고 편집 대상이 아니다", async () => {
+    const h = await mountView(buildAdapter({ extraTopTabs: [BESIDE] }), { admin: true });
+    await click(only(h.container, AFTER_LABEL));
+    const edit = h.container.querySelector<HTMLButtonElement>('button[title="탭 편집 — 분야 탭 순서·이름 변경"]');
+    if (!edit) throw new Error("「탭 편집」 단추가 없음 — 화면 구성이 바뀌었는지 확인");
+
+    await click(edit);
+
+    const tab = only(h.container, AFTER_LABEL);
+    expect(tab.previousElementSibling?.querySelector("input")?.value).toBe(GROUP_LABELS[ownIndex]);
+    expect(tab.nextElementSibling?.querySelector("input")?.value).toBe(GROUP_LABELS[ownIndex + 1]);
+  });
+});
+
+describe("UnifiedDetailView — 추가 탭 색점(useDot)", () => {
+  const dotOf = (container: HTMLElement) => only(container, AFTER_LABEL).querySelector("span.rounded-full");
+
+  it("useDot 을 안 주면 점 없이 글자만 그린다", async () => {
+    const h = await mountView(buildAdapter({ extraTopTabs: [BESIDE] }));
+
+    expect(dotOf(h.container)).toBeNull();
+  });
+
+  it.each([
+    ["진행 글자는 파랑, 올림 글자는 따로", { status: "계약 진행", title: "계약완료(기장)" }, "bg-wedly-accent", "계약완료(기장)"],
+    ["완료 글자는 초록", { status: "정산 완료", title: "정산" }, "bg-wedly-green", "정산"],
+    ["값이 없으면 회색이고 올림 글자가 없다", { status: null }, "bg-wedly-bd", null],
+  ] as const)("%s", async (_name, dot, cls, title) => {
+    const h = await mountView(buildAdapter({ extraTopTabs: [{ ...BESIDE, useDot: () => dot }] }));
+
+    expect(dotOf(h.container)?.className.split(" ")).toContain(cls);
+    expect(dotOf(h.container)?.getAttribute("title")).toBe(title);
+  });
+
+  it("탭 내용과 같은 값을 받고, 훅으로 값이 바뀌면 점도 바뀌며, 업체가 바뀌면 새로 시작한다", async () => {
+    let mark: (v: string) => void = () => {};
+    const seen: ExtraTopTabProps[] = [];
+    const useDot = (props: ExtraTopTabProps) => {
+      const [status, setStatus] = useState<string | null>(null);
+      useEffect(() => {
+        seen.push(props);
+        mark = setStatus;
+      }, [props]);
+      return { status };
+    };
+    const adapter = buildAdapter({ extraTopTabs: [{ ...BESIDE, useDot }] });
+    const h = await mountView(adapter);
+    expect(seen.at(-1)).toEqual({ primaryRow: h.row, entryId: "row-1", isAdmin: false });
+    expect(dotOf(h.container)?.className).toContain("bg-wedly-bd");
+
+    await act(async () => mark("정산 완료"));
+    expect(dotOf(h.container)?.className).toContain("bg-wedly-green");
+
+    await h.rerender(makeRow("row-2"), adapter);
+    expect(seen.at(-1)?.entryId).toBe("row-2");
+    expect(dotOf(h.container)?.className).toContain("bg-wedly-bd");
   });
 });

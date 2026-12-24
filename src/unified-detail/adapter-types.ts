@@ -329,6 +329,14 @@ export interface ExtraTopTabProps {
   isAdmin: boolean;
 }
 
+/** 추가 탭 글자 앞 색점 — 분야 탭의 점과 같은 규칙으로 칠한다. */
+export interface ExtraTopTabDot {
+  /** 색을 정하는 글자(「완료」 초록 · 「진행」 파랑 …). 비면 회색. */
+  status: string | null | undefined;
+  /** 마우스를 올렸을 때 뜨는 글자. 안 주면 status 글자. */
+  title?: string | null;
+}
+
 /** 위쪽 탭 줄에 앱이 더하는 탭 하나. */
 export interface ExtraTopTab {
   /** 영문·숫자·- 만 쓰는 고유 이름(활성 값 `__extra__:<key>` 에 들어간다). */
@@ -336,8 +344,16 @@ export interface ExtraTopTab {
   /** 탭에 뜨는 글자. */
   label: string;
   Component: React.ComponentType<ExtraTopTabProps>;
-  /** 탭 자리. 안 주면 분야 탭 앞(원래 자리), "afterDomains" 면 분야 탭들 뒤(「＋ 새 분야」 단추 앞). */
-  placement?: "afterDomains";
+  /**
+   * 탭 자리. 안 주면 분야 탭 앞(원래 자리), "afterDomains" 면 분야 탭들 뒤(「＋ 새 분야」 단추 앞),
+   * { afterDomain } 이면 그 키의 분야 탭 바로 뒤 — 그 분야가 화면에 없으면(숨김) 분야 탭 맨 앞.
+   */
+  placement?: "afterDomains" | { afterDomain: string };
+  /**
+   * 탭 글자 앞 색점. 안 주면 점을 그리지 않는다(원래 모양).
+   * 화면 조각 안에서 부르므로 훅을 써도 된다 — 업체가 바뀌면 새로 시작한다. 탭을 고르면 고른 상태로 계속 살아 있다.
+   */
+  useDot?: (props: ExtraTopTabProps) => ExtraTopTabDot;
 }
 
 /** 앱이 주는 분야 연결부 — 키·이름은 상세창이 분야 묶음에서 채운다. */

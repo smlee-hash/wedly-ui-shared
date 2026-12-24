@@ -222,6 +222,7 @@ export type {
   FileMetaLite,
   UnsavedBridge,
   ExtraTopTab,
+  ExtraTopTabDot,
   ExtraTopTabProps,
   UnifiedHistoryConfig,
   UnifiedHistoryExtraSource,
