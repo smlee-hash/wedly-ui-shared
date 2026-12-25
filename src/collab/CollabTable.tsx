@@ -1145,7 +1145,8 @@ export function CollabTable({
             continuationKeys.has(renderKey) &&
             groupSharedKeys.includes(col.key);
           const v = (blankShared ? null : (row[col.key] ?? null)) as CellValue;
-          const editable = isCellEditable(col);
+          // 비워 보이는 칸은 고칠 수 없다 — 열었다 닫기만 해도 빈 값이 저장돼 회사 값을 지운다(독립 리뷰 P1).
+          const editable = !blankShared && isCellEditable(col);
           const isEditingThis = editingCell?.id === renderKey && editingCell?.key === col.key;
           return (
             <td
@@ -1384,6 +1385,7 @@ export function CollabTable({
         statusKey={mobile?.statusKey ?? ""}
         getStatusClass={mobileStatusClass}
         titleKey={mobileTitleKey}
+        titleSuffixKey={titleSuffixKey}
         subtitleLeftKey={mobile?.subtitleLeftKey ?? ""}
         subtitleRightKey={mobile?.subtitleRightKey ?? ""}
         renderSubtitleLeft={mobile?.renderSubtitleLeft}

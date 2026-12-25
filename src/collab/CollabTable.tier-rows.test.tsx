@@ -119,6 +119,30 @@ describe("CollabTable — 회사가 차수별로 여러 줄일 때", () => {
     expect(onBulkEdit.mock.calls[0][0].map((r: { _id: string }) => r._id)).toEqual(["A"]);
   });
 
+  it("연속 줄에서 비워 보이는 공통 칸은 눌러도 편집이 열리지 않아, 회사 값을 빈 값으로 덮지 않는다", () => {
+    const onCellEdit = vi.fn();
+    const columns: ColumnDef[] = [...COLUMNS, { key: "ceo", label: "대표자", type: "text", defaultVisible: true }];
+    const rows = ROWS.map((r) => ({ ...r, ceo: "홍길동" }));
+    render({ columns, rows, rowGroupKey: "_id", groupSharedKeys: ["ceo"], onCellEdit });
+    const cell = (i: number) => bodyRows()[i].querySelector('td[data-col="ceo"]')!;
+    expect(cell(1).textContent).not.toContain("홍길동");
+    click(cell(1));
+    expect(cell(1).querySelector("input")).toBeNull();
+    expect(onCellEdit).not.toHaveBeenCalled();
+    click(cell(0)); // 첫 줄은 그대로 고칠 수 있다
+    expect(cell(0).querySelector("input")).not.toBeNull();
+  });
+
+  it("카드 보기에서도 제목 뒤에 차수를 붙인다", () => {
+    render({ rowGroupKey: "_id", titleSuffixKey: "_tierLabel" });
+    const card = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "카드");
+    click(card);
+    const titles = [...host.querySelectorAll("span.font-semibold")].map((el) => el.textContent);
+    expect(titles).toContain("가나상사 | 1차");
+    expect(titles).toContain("가나상사 | 2차");
+    expect(titles).toContain("다라상사");
+  });
+
   it("묶음 열쇠를 넘기지 않으면 지금처럼 줄 수로 센다", () => {
     render();
     expect(host.textContent).toContain("3건");
