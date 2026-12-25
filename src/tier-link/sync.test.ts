@@ -238,11 +238,26 @@ describe("computeLinkedValue — 공백 글자·글자 칸의 숫자 모양 값 
     expect(computeLinkedValue([{ 계좌: "11012345678901234" }], account, { fields })).toBe("11012345678901234");
     expect(computeLinkedValue([{ 계좌: "01012345678" }], account)).toBe("01012345678");
   });
+  it.each(["2020,2021,2022,2023,2024", "2022,2023", "+821012345678", "1E02", "0x10", "1.20", "-0123", "0,1", "12345678901234567.89"])(
+    "연도 나열·국제전화·코드 %s 는 칸 종류를 알든 모르든 적힌 그대로다",
+    (typed) => {
+      const fields = [{ key: "계좌", label: "계좌", type: "text" as const }];
+      expect(computeLinkedValue([{ 계좌: typed }], account, { fields })).toBe(typed);
+      expect(computeLinkedValue([{ 계좌: typed }], account)).toBe(typed);
+    },
+  );
+  it("글자·선택 칸은 금액처럼 생겨도 바꾸지 않는다", () => {
+    const text = [{ key: "계좌", label: "계좌", type: "text" as const }];
+    const select = [{ key: "계좌", label: "계좌", type: "select" as const }];
+    expect(computeLinkedValue([{ 계좌: "5,000,000" }], account, { fields: text })).toBe("5,000,000");
+    expect(computeLinkedValue([{ 계좌: "2024" }], account, { fields: select })).toBe("2024");
+  });
   it("보통 금액 글자는 예전처럼 숫자로 읽는다", () => {
     const fields = [{ key: "계약금", label: "계약금", type: "number" as const }];
     expect(computeLinkedValue([{ 계약금: "5,000,000" }], latest)).toBe(5_000_000);
     expect(computeLinkedValue([{ 계약금: "0" }], latest)).toBe(0);
     expect(computeLinkedValue([{ 계약금: "0.5" }], latest)).toBe(0.5);
+    expect(computeLinkedValue([{ 계약금: "-1,200.5" }], latest)).toBe(-1200.5);
     expect(computeLinkedValue([{ 계약금: "0500" }], latest, { fields })).toBe(500);
   });
 });
