@@ -151,3 +151,18 @@ describe("정의 없이 읽어도 계산해 둔 금액이 남는다", () => {
     expect(calc(consultant, tier({ 계약금: 1_000_000, 컨설턴트수수료: " ", _fs_컨설턴트수수료: "t" }))).toBeNull();
   });
 });
+
+describe("글자로 저장된 0 — 0원·0% 는 빈칸이 아니다 (노션 43d7b6a9 리뷰)", () => {
+  const rate: FieldDef = { key: "수수료율", label: "수수료율", type: "percent" };
+  it("숫자·비율·수식 칸의 글자 0 을 0 으로 읽는다", () => {
+    const [t] = parseTiers([{ id: "a", label: "1차", 계약금: 2_000_000, 수수료율: "0", 컨설턴트수수료: "0", _fs_컨설턴트수수료: "t" }], [rate, consultant]);
+    expect(t.수수료율).toBe(0);
+    expect(t.컨설턴트수수료).toBe(0);
+    expect(calc(consultant, { ...t, 계약금: 2_000_000 } as TierData)).toBe(0);
+  });
+  it("공백·숫자가 아닌 글자는 여전히 빈칸이다", () => {
+    const [t] = parseTiers([{ id: "a", label: "1차", 수수료율: " " }, { id: "b", label: "2차", 수수료율: "미정" }], [rate]);
+    expect(t.수수료율).toBeNull();
+    expect(parseTiers([{ id: "b", label: "2차", 수수료율: "미정" }], [rate])[0].수수료율).toBeNull();
+  });
+});

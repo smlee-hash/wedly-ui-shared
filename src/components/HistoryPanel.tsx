@@ -111,7 +111,21 @@ function fallbackCopy(text: string): boolean {
 // History Panel
 // ---------------------------------------------------------------------------
 
-export function HistoryPanel({
+/**
+ * 열어 둔 채 다른 업체(draftId)로 바뀌면 처음 여는 것처럼 새로 붙인다.
+ * 그대로 두면 앞 업체에서 치던 글·목록이 남은 채 이름표만 바뀌어, 그 글이 뒤 업체의 임시 글로 저장되거나
+ * 뒤 업체가 담아 둔 글을 지웠다. 이름표가 나중에 정해지는 첫 화면(없음 → A)은 같은 업체라 그대로 둔다.
+ */
+export function HistoryPanel(props: React.ComponentProps<typeof HistoryPanelBody>) {
+  const { draftId } = props;
+  const [owner, setOwner] = useState({ id: draftId, turn: 0 });
+  if (draftId && draftId !== owner.id) {
+    setOwner({ id: draftId, turn: owner.id ? owner.turn + 1 : owner.turn });
+  }
+  return <HistoryPanelBody key={owner.turn} {...props} />;
+}
+
+function HistoryPanelBody({
   onCountChange,
   focusCommentId,
   onFocusHandled,

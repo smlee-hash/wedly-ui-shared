@@ -24,8 +24,20 @@ function isDateFormulaField(field: FieldDef | undefined): boolean {
 function toNum(v: unknown): number | null {
   if (v === null || v === undefined || v === "") return null;
   if (typeof v === "number") return Number.isFinite(v) ? v : null;
-  const n = Number(String(v).replace(/,/g, "").trim());
+  const text = String(v).replace(/,/g, "").trim();
+  if (text === "") return null; // 공백·쉼표만 있는 글자는 0 이 아니라 빈칸이다(Number("") === 0).
+  const n = Number(text);
   return Number.isFinite(n) ? n : null;
+}
+
+const isBlank = (v: unknown): boolean => v === null || v === undefined || (typeof v === "string" && v.replace(/,/g, "").trim() === "");
+
+// 숫자로 바꾸면 글자가 달라지는 값 — 전화번호·사업자번호처럼 0 으로 시작하거나, 정확히 담을 수 없을 만큼 긴 숫자.
+function losesDigitsAsNumber(v: unknown): boolean {
+  if (typeof v !== "string") return false;
+  const text = v.trim();
+  if (/^0\d/.test(text)) return true;
+  return /^\d+$/.test(text) && !Number.isSafeInteger(Number(text));
 }
 
 export function parseTierContainer(raw: unknown): { tiers: Tier[]; ok: boolean } {
@@ -74,7 +86,9 @@ export function computeLinkedValue(tiers: Tier[], link: ColumnTierLink, ctx?: Co
   // (계약일을 1차에 넣고 2차를 빈칸으로 추가해도 표 칸이 값 있는 최신 차수를 보이게 — 빈값으로 덮지 않음)
   for (let i = tiers.length - 1; i >= 0; i--) {
     const v = tiers[i][link.tierFieldKey];
-    if (v === null || v === undefined || v === "") continue;
+    if (isBlank(v)) continue;
+    // 숫자 칸이 아닌데 숫자로 바꾸면 값이 상하는 글자는 적힌 그대로 보여 준다.
+    if (field?.type !== "number" && field?.type !== "percent" && losesDigitsAsNumber(v)) return v as string;
     const n = toNum(v);
     return n !== null ? n : (typeof v === "string" ? v : null);
   }
