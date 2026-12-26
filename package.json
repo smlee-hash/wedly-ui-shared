@@ -41,6 +41,27 @@
     "./history-scroll": {
       "types": "./src/components/history-scroll.ts",
       "default": "./src/components/history-scroll.ts"
+    },
+    "./boardui": {
+      "types": "./src/boardui/index.ts",
+      "default": "./src/boardui/index.ts"
+    },
+    "./boardui/components/*": {
+      "types": "./src/boardui/components/*.tsx",
+      "default": "./src/boardui/components/*.tsx"
+    },
+    "./boardui/utils/*": {
+      "types": "./src/boardui/utils/*.ts",
+      "default": "./src/boardui/utils/*.ts"
+    },
+    "./boardui/hooks/*": {
+      "types": "./src/boardui/hooks/*.ts",
+      "default": "./src/boardui/hooks/*.ts"
+    },
+    "./boardui/styles/*": "./src/boardui/styles/*",
+    "./boardui/lib/*": {
+      "types": "./src/boardui/lib/*.ts",
+      "default": "./src/boardui/lib/*.ts"
     }
   },
   "files": [
@@ -54,16 +75,30 @@
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
+    "@internationalized/date": ">=3.5.0",
+    "@remixicon/react": ">=4.0.0",
+    "@tanstack/react-table": ">=8.0.0",
     "@tanstack/react-virtual": ">=3.0.0",
     "@wedly/detail-modal-shared": "*",
     "clsx": ">=2.0.0",
     "lucide-react": ">=0.400.0",
+    "motion": ">=11.0.0",
     "next": ">=15.0.0",
     "react": ">=18.0.0",
+    "react-aria-components": ">=1.5.0",
     "react-dom": ">=18.0.0",
     "react-icons": ">=5.0.0",
+    "recharts": ">=2.12.0",
     "tailwind-merge": ">=3.0.0",
     "xlsx": "^0.18.5 || 0.20.3"
+  },
+  "peerDependenciesMeta": {
+    "@internationalized/date": { "optional": true },
+    "@remixicon/react": { "optional": true },
+    "@tanstack/react-table": { "optional": true },
+    "motion": { "optional": true },
+    "react-aria-components": { "optional": true },
+    "recharts": { "optional": true }
   },
   "devDependencies": {
     "@eslint/js": "9.39.4",
