@@ -142,11 +142,44 @@ describe("sortRows / nextSortConfig", () => {
   it("내림차순", () => {
     expect(sortRows(rows, { key: "v", direction: "desc" }).map((r) => r._id)).toEqual(["1", "3", "2"]);
   });
+  it("숫자끼리는 크기로 비교한다 — 글자로 비교하면 900,000 이 4,000,000 뒤로 간다", () => {
+    const money: RowData[] = [
+      { _id: "1", v: 4000000 }, { _id: "2", v: 900000 }, { _id: "3", v: null }, { _id: "4", v: 0 }, { _id: "5", v: -50000 },
+    ];
+    expect(sortRows(money, { key: "v", direction: "asc" }).map((r) => r._id)).toEqual(["5", "4", "2", "1", "3"]);
+    expect(sortRows(money, { key: "v", direction: "desc" }).map((r) => r._id)).toEqual(["1", "2", "4", "5", "3"]);
+  });
+  it("숫자 칸에 글자로 저장된 금액이 섞여도 크기 순서다 — 받은 차례가 바뀌어도 결과가 같다", () => {
+    const money: RowData[] = [
+      { _id: "9", v: 9 }, { _id: "5", v: "5" }, { _id: "10", v: 10 }, { _id: "1200", v: "1,200" }, { _id: "미정", v: "미정" }, { _id: "빈칸", v: "" },
+    ];
+    const asc = (rows: RowData[]) => sortRows(rows, { key: "v", direction: "asc" }).map((r) => r._id);
+    expect(asc(money)).toEqual(["5", "9", "10", "1200", "미정", "빈칸"]);
+    expect(asc([...money].reverse())).toEqual(["5", "9", "10", "1200", "미정", "빈칸"]);
+  });
+  it("글자만 있는 칸은 숫자처럼 보여도 글자 순서 그대로다(전화번호·사업자번호)", () => {
+    const phones: RowData[] = [{ _id: "서울", v: "0212345678" }, { _id: "휴대폰", v: "01012345678" }];
+    expect(sortRows(phones, { key: "v", direction: "asc" }).map((r) => r._id)).toEqual(["휴대폰", "서울"]);
+  });
   it("정렬 토글: 없음→오름→내림→없음", () => {
     expect(nextSortConfig(null, "v")).toEqual({ key: "v", direction: "asc" });
     expect(nextSortConfig({ key: "v", direction: "asc" }, "v")).toEqual({ key: "v", direction: "desc" });
     expect(nextSortConfig({ key: "v", direction: "desc" }, "v")).toBeNull();
     expect(nextSortConfig({ key: "v", direction: "desc" }, "other")).toEqual({ key: "other", direction: "asc" });
+  });
+});
+
+describe("arrangeGroupedRows — 숫자 칸 정렬", () => {
+  it("회사의 자리는 최신 차수 금액의 크기로 정하고 차수 줄은 붙어 있다", () => {
+    const lines: RowData[] = [
+      { _id: "a", _rowKey: "a::1", v: 1000000 }, { _id: "a", _rowKey: "a::0", v: 3000000 },
+      { _id: "b", _rowKey: "b", v: 900000 }, { _id: "c", _rowKey: "c", v: null }, { _id: "d", _rowKey: "d", v: 4000000 },
+    ];
+    const order = (direction: "asc" | "desc") =>
+      arrangeGroupedRows(lines, { groupKey: "_id", sortConfig: { key: "v", direction }, currentPage: 1, pageSize: 50 })
+        .pagedRows.map((r) => r._rowKey);
+    expect(order("asc")).toEqual(["b", "a::1", "a::0", "d", "c"]);
+    expect(order("desc")).toEqual(["d", "a::1", "a::0", "b", "c"]);
   });
 });
 
