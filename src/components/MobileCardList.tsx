@@ -36,6 +36,8 @@ type Props = {
   getStatusClass: (status: string) => string;
   // 도메인 — 카드 머리/꼬리 칸에 표시할 컬럼 키 (회사명·대표자명·연락처 등 어떤 키가 들어갈지)
   titleKey: string;
+  // (선택) 제목 뒤에 " | 값"으로 붙일 키 — 차수별로 펼친 줄의 "1차·2차" 구분(표의 titleSuffixKey 와 같다).
+  titleSuffixKey?: string;
   subtitleLeftKey: string;
   subtitleRightKey: string;
   // 빈/오류 상태 메시지
@@ -61,6 +63,7 @@ export function MobileCardList({
   statusKey,
   getStatusClass,
   titleKey,
+  titleSuffixKey,
   subtitleLeftKey,
   subtitleRightKey,
   error,
@@ -104,6 +107,9 @@ export function MobileCardList({
                 <div className="flex items-center gap-1.5 min-w-0 flex-1">
                   <span className="font-semibold text-sm text-wedly-t1 truncate">
                     {String(row[titleKey] || "-")}
+                    {titleSuffixKey && row[titleSuffixKey] != null && String(row[titleSuffixKey]).trim() !== "" ? (
+                      <span className="text-wedly-muted font-normal">{" | "}{String(row[titleSuffixKey])}</span>
+                    ) : null}
                   </span>
                   <button
                     onClick={(e) => {

@@ -24,8 +24,26 @@ function isDateFormulaField(field: FieldDef | undefined): boolean {
 function toNum(v: unknown): number | null {
   if (v === null || v === undefined || v === "") return null;
   if (typeof v === "number") return Number.isFinite(v) ? v : null;
-  const n = Number(String(v).replace(/,/g, "").trim());
+  const text = String(v).replace(/,/g, "").trim();
+  if (text === "") return null; // 공백·쉼표만 있는 글자는 0 이 아니라 빈칸이다(Number("") === 0).
+  const n = Number(text);
   return Number.isFinite(n) ? n : null;
+}
+
+const isBlank = (v: unknown): boolean => v === null || v === undefined || (typeof v === "string" && v.replace(/,/g, "").trim() === "");
+
+const THOUSANDS = /^-?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/;
+
+// 최신차수 표시값. 글자는 금액처럼 읽어도 되는 때만 숫자로 바꾼다 — 전화번호·연도 나열(「2022,2023」)·코드가 다른 값이 되지 않게.
+function plainLinkedValue(v: unknown, type: FieldDef["type"] | undefined): number | string | null {
+  const n = toNum(v);
+  if (typeof v !== "string") return n;
+  if (type === "number" || type === "percent") return n ?? v;
+  if (type !== undefined || n === null) return v; // 글자·선택·날짜 칸은 적힌 그대로
+  // 칸 종류를 모르면 숫자로 바꿨다가 되돌려도 같은 글자인 것만(쉼표는 천 단위 자리일 때만).
+  const text = v.trim();
+  const keepsDigits = String(n) === text.replace(/,/g, "") && (!text.includes(",") || THOUSANDS.test(text));
+  return keepsDigits ? n : v;
 }
 
 export function parseTierContainer(raw: unknown): { tiers: Tier[]; ok: boolean } {
@@ -74,9 +92,8 @@ export function computeLinkedValue(tiers: Tier[], link: ColumnTierLink, ctx?: Co
   // (계약일을 1차에 넣고 2차를 빈칸으로 추가해도 표 칸이 값 있는 최신 차수를 보이게 — 빈값으로 덮지 않음)
   for (let i = tiers.length - 1; i >= 0; i--) {
     const v = tiers[i][link.tierFieldKey];
-    if (v === null || v === undefined || v === "") continue;
-    const n = toNum(v);
-    return n !== null ? n : (typeof v === "string" ? v : null);
+    if (isBlank(v)) continue;
+    return plainLinkedValue(v, field?.type);
   }
   return null;
 }

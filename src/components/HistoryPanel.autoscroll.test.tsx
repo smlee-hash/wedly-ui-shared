@@ -389,3 +389,44 @@ describe("저장이 실패했을 때", () => {
     errorSpy.mockRestore();
   });
 });
+
+describe("열어 둔 채 다른 업체로 바뀌면 치던 글이 섞이지 않는다 (노션 43d7b6a9 리뷰)", () => {
+  const input = () => container.querySelector("textarea") as HTMLTextAreaElement;
+  const stored = (id: string) => localStorage.getItem(`wedly-history-draft:${id}`);
+  const keep = (id: string, text: string) =>
+    localStorage.setItem(`wedly-history-draft:${id}`, JSON.stringify({ text, savedAt: new Date().toISOString() }));
+
+  it("A 에서 치던 글은 A 이름표로 남고, B 는 B 가 담아 둔 글을 되살린다", async () => {
+    keep("B", "B사 메모");
+    const a = makeServer([other(1)]);
+    const b = makeServer([other(2)]);
+    const sendOnLeave = vi.fn();
+    await render(a.adapter, { pageId: "A", draftId: "A" });
+    await typeInto(input(), "A사 메모");
+    await render(b.adapter, { pageId: "B", draftId: "B", sendOnLeave });
+    await settle(1000);
+    expect(input().value).toBe("B사 메모");
+    expect(stored("A")).toContain("A사 메모");
+    expect(stored("B")).toContain("B사 메모");
+    await act(async () => { window.dispatchEvent(new Event("pagehide")); });
+    expect(sendOnLeave.mock.calls.flat()).not.toContain("A사 메모");
+  });
+
+  it("A 의 입력칸이 비어 있어도 B 가 담아 둔 글을 지우지 않는다", async () => {
+    keep("B", "B사 메모");
+    await render(makeServer([other(1)]).adapter, { pageId: "A", draftId: "A" });
+    await render(makeServer([other(2)]).adapter, { pageId: "B", draftId: "B" });
+    await settle(1000);
+    expect(stored("B")).toContain("B사 메모");
+    expect(input().value).toBe("B사 메모");
+  });
+
+  it("이름표가 늦게 정해지는 것만으로는 치던 글을 비우지 않는다", async () => {
+    const s = makeServer([other(1)]);
+    await render(s.adapter, { draftId: undefined });
+    await typeInto(input(), "먼저 친 글");
+    await render(s.adapter, { draftId: "A" });
+    await settle(1000);
+    expect(input().value).toBe("먼저 친 글");
+  });
+});

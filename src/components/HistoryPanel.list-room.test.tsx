@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HistoryPanel, type HistoryAdapter } from "./HistoryPanel";
 
 // 노션 43a7b6a9 — 상세창 「히스토리」 칸은 높이가 정해져 있다. 입력칸이 늘 96px 이라 목록 자리를 뺏었다.
@@ -103,16 +103,22 @@ describe("입력칸 높이", () => {
       el.blur();
     });
     expect(el.classList.contains("min-h-[96px]")).toBe(true);
-    await act(async () => {
-      composer.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, button: 0 }));
-      composer.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
-    });
-    // 클릭 처리 중에는 아직 그대로(단추가 제자리에서 클릭을 받는다)
-    expect(el.classList.contains("min-h-[96px]")).toBe(true);
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    expect(el.classList.contains("min-h-[96px]")).toBe(false);
+    // 「다음 차례」는 0ms 타이머라 진짜 시계로는 기계가 바쁠 때 아래 확인보다 먼저 돈다 — 가짜 시계로 차례를 고정한다.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await act(async () => {
+        composer.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, button: 0 }));
+        composer.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+      });
+      // 클릭 처리 중에는 아직 그대로(단추가 제자리에서 클릭을 받는다)
+      expect(el.classList.contains("min-h-[96px]")).toBe(true);
+      await act(async () => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(el.classList.contains("min-h-[96px]")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("OS 메뉴처럼 pointerup 이 안 와도 고른 뒤(change) 줄인다", async () => {

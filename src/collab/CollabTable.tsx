@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "../lib/cn";
 import { isCheckedValue } from "../lib/checkbox-value";
@@ -26,12 +26,14 @@ import {
   defaultFormatCellValue,
   composeRowClassName,
   resolveInjectedCellEditor,
+  arrangeGroupedRows,
   colWidthsSignature,
   type RowData,
   type CellValue,
   type SortConfig,
   type SortRule,
   type InjectedEditorArgs,
+  type GroupedArrangement,
 } from "./collab-table-core";
 import { startColumnResize } from "./column-resize";
 import { filterRowsByTab, type ViewTab } from "./collab-filters";
@@ -217,6 +219,8 @@ export type CollabTableProps = {
     // 칸 표시 토글 시 호출(소비 앱이 상세창 공용설정 등과 연동할 때 사용). 미지정 시 무동작.
     onToggleColumn?: (key: string, nextVisible: boolean) => void;
   };
+  /** 차수 칸 "표 노출" 위계 목록 — 넘길 때만 컬럼 설정 창에 나온다. 미지정=현행 동일. */
+  tierExpose?: ComponentProps<typeof ColumnToggleModal>["tierExpose"];
   /**
    * 칸 관리(추가/제목·타입 수정/삭제)를 소비 앱이 제공할 때 주는 묶음. 컬럼 설정 모달로 전달된다.
    * 생략 시 컬럼 설정 모달은 보기/검색만(기존과 100% 동일). 제공 시 편집 기능이 켜진다.
@@ -275,7 +279,15 @@ export type CollabTableProps = {
   // 서버 모드(hiddenColumns 제공)에서 저장 방식을 쓰려면 반드시 제공(앱이 자기 저장 모델로 원자 커밋).
   // 로컬 모드(hiddenColumns 미제공)면 미제공 시 CollabTable 이 localStorage 로 배치 저장한다.
   onCommitColumns?: (next: { visibleKeys: string[]; order: string[] }) => void;
+  /** 주면 "묶음 모드": 이 키(예 "_id")로 줄을 회사로 묶어 건수·페이지·정렬을 회사 단위로 한다. 미지정=현행 동일. */
+  rowGroupKey?: string;
+  /** 묶음 모드에서 회사의 2번째 이후 줄에 화면상 비울 칸 키들(상호명·대표 등). 미지정이면 안 비움. */
+  groupSharedKeys?: string[];
+  /** 주면 제목(title) 칸의 이름 뒤에 row[titleSuffixKey] 값이 있으면 " | 값"을 흐리게 덧붙인다(예 "_tierLabel" → "한수정밀 | 1차"). 미지정=현행 동일. */
+  titleSuffixKey?: string;
 };
+
+const EMPTY_CONTINUATION: Set<string> = new Set();
 
 function loadJson<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
@@ -630,6 +642,7 @@ export function CollabTable({
   editConfig,
   columnAdmin,
   columnGrouping,
+  tierExpose,
   ensureVisibleKeys,
   headerSlot,
   sort: sortProp,
@@ -638,6 +651,9 @@ export function CollabTable({
   onToggleColumnVisibility,
   requireSave = false,
   onCommitColumns,
+  rowGroupKey,
+  groupSharedKeys,
+  titleSuffixKey,
 }: CollabTableProps) {
   // 서버 사용자 설정 모드 — hiddenColumns 가 주어지면(=undefined 아님) 켜진다.
   // 보일 컬럼 = columns(관리자 ON) − hiddenColumns. 새 컬럼 기본표시·한번 숨기면 계속 숨김(sticky).
@@ -828,6 +844,18 @@ export function CollabTable({
   const totalPages = useMemo(() => totalPageCount(sortedRows.length, pageSize), [sortedRows.length, pageSize]);
   const pagedData = useMemo(() => paginate(sortedRows, currentPage, pageSize), [sortedRows, currentPage, pageSize]);
 
+  // 묶음 모드: rowGroupKey 가 오면 회사 단위로 정렬·페이지·건수·연속줄키를 계산(순수 함수). 미전달=현행 동일.
+  const grouped = useMemo<GroupedArrangement | null>(
+    () => (rowGroupKey
+      ? arrangeGroupedRows(searchedRows, { groupKey: rowGroupKey, sortConfig, currentPage, pageSize })
+      : null),
+    [rowGroupKey, searchedRows, sortConfig, currentPage, pageSize],
+  );
+  const effTotalPages = grouped ? grouped.totalPages : totalPages;
+  const effPagedData = grouped ? grouped.pagedRows : pagedData;
+  const effTotalRows = grouped ? grouped.totalUnits : sortedRows.length;
+  const continuationKeys = grouped ? grouped.continuationKeys : EMPTY_CONTINUATION;
+
   // 관리자 도구모음 활성 여부 — isAdmin 이고 adminToolbar 가 주어질 때만.
   const adminEnabled = isAdmin && !!adminToolbar;
 
@@ -845,10 +873,26 @@ export function CollabTable({
     return DEFAULT_EDITABLE_TYPES.has(col.type);
   }, [onCellEdit, editConfig, DEFAULT_EDITABLE_TYPES]);
 
+  // 차수별로 펼친 줄은 같은 회사(_id)가 여러 줄이므로, 일괄 작업 대상은 회사당 하나만 남긴다.
+  // (안 펼친 표는 _id 가 원래 하나뿐이라 아무 영향 없음.)
+  const pickCheckedOnce = useCallback(
+    (src: RowData[]) => {
+      const seen = new Set<string>();
+      const out: RowData[] = [];
+      for (const r of src) {
+        const rid = String(r[rowIdKey] ?? "");
+        if (!checkedIds.has(rid) || seen.has(rid)) continue;
+        seen.add(rid);
+        out.push(r);
+      }
+      return out;
+    },
+    [checkedIds, rowIdKey],
+  );
   // 선택된 행들(관리자 일괄 작업 콜백에 넘김)
   const checkedRows = useMemo(
-    () => (adminEnabled ? sortedRows.filter((r) => checkedIds.has(String(r[rowIdKey]))) : []),
-    [adminEnabled, sortedRows, checkedIds, rowIdKey],
+    () => (adminEnabled ? pickCheckedOnce(sortedRows) : []),
+    [adminEnabled, sortedRows, pickCheckedOnce],
   );
   // 관리 도구 메뉴 — "컬럼 표시 설정" 항목의 onClick 을 표 내부 컬럼 모달로 연결(없으면 자동 추가).
   const colSettingsMenuId = adminToolbar?.columnSettingsMenuId ?? "column-toggle";
@@ -871,6 +915,12 @@ export function CollabTable({
   useEffect(() => {
     setCurrentPage(1);
   }, [debouncedSearch, pageSize, activeTabId]);
+
+  // 묶음 모드로 바뀌어 페이지 수가 줄면(줄 수 → 회사 수) 마지막 페이지로 당긴다(빈 페이지 방지).
+  // 묶음 모드가 아닌 화면은 종전 그대로 둔다.
+  useEffect(() => {
+    if (rowGroupKey && currentPage > effTotalPages) setCurrentPage(effTotalPages);
+  }, [rowGroupKey, effTotalPages, currentPage]);
 
   // 행 목록이 바뀌면 사라진 행(예: 삭제됨)의 선택을 자동 해제 — 유령 선택·유령 개수 방지.
   useEffect(() => {
@@ -921,8 +971,11 @@ export function CollabTable({
   }, [VISIBLE_COLS_KEY]);
 
   const toggleAllChecks = useCallback(() => {
-    setCheckedIds((prev) => (prev.size === pagedData.length ? new Set() : new Set(pagedData.map((r) => String(r[rowIdKey])))));
-  }, [pagedData, rowIdKey]);
+    // 차수별로 펼친 줄은 같은 회사(_id)를 공유하므로 "전체 선택된 상태"의 기준을 줄 수가 아니라
+    // 서로 다른 회사 수로 잰다(안 그러면 전체선택 해제가 안 눌린다).
+    const idsOnPage = new Set(effPagedData.map((r) => String(r[rowIdKey] ?? "")));
+    setCheckedIds((prev) => (prev.size === idsOnPage.size ? new Set() : idsOnPage));
+  }, [effPagedData, rowIdKey]);
   const toggleCheck = useCallback((id: string) => {
     setCheckedIds((prev) => {
       const n = new Set(prev);
@@ -1061,10 +1114,13 @@ export function CollabTable({
   // 제목 칸 = 밑줄 링크 + ↗아이콘 + 댓글수 버튼, 편집 가능 칸은 클릭 시 인라인 편집기 열림.
   const renderRow = useCallback((row: RowData, virtualIndex: number) => {
     const id = String(row[rowIdKey] ?? "");
+    // 그리기·편집중 판정용 키 — 차수별로 펼친 줄은 _id 를 공유하므로 _rowKey 가 있으면 그것을 쓴다.
+    // (없으면 지금과 동일하게 _id. 선택·체크박스는 회사 단위 유지가 맞으므로 계속 id 를 쓴다.)
+    const renderKey = String((row as Record<string, unknown>)._rowKey ?? id ?? virtualIndex);
     const commentCount = typeof row._commentCount === "number" ? (row._commentCount as number) : 0;
     return (
       <tr
-        key={id || virtualIndex}
+        key={renderKey || virtualIndex}
         onMouseEnter={onRowHover ? () => onRowHover(row) : undefined}
         className={composeRowClassName(
           "border-t border-wedly-bd/60 hover:bg-wedly-bg-blue/30",
@@ -1083,9 +1139,15 @@ export function CollabTable({
         </td>
         {activeColumns.map((col) => {
           const isSticky = col.sticky;
-          const v = (row[col.key] ?? null) as CellValue;
-          const editable = isCellEditable(col);
-          const isEditingThis = editingCell?.id === id && editingCell?.key === col.key;
+          // 묶음 모드: 회사의 2번째 이후 줄(연속줄)에서 식별칸(상호명·대표 등)은 화면상 비운다.
+          const blankShared =
+            groupSharedKeys != null &&
+            continuationKeys.has(renderKey) &&
+            groupSharedKeys.includes(col.key);
+          const v = (blankShared ? null : (row[col.key] ?? null)) as CellValue;
+          // 비워 보이는 칸은 고칠 수 없다 — 열었다 닫기만 해도 빈 값이 저장돼 회사 값을 지운다(독립 리뷰 P1).
+          const editable = !blankShared && isCellEditable(col);
+          const isEditingThis = editingCell?.id === renderKey && editingCell?.key === col.key;
           return (
             <td
               key={col.key}
@@ -1098,7 +1160,7 @@ export function CollabTable({
               )}
               style={{ minWidth: 40, ...(isSticky ? { left: (stickyOffsets[col.key] ?? 0) + 40 } : {}) }}
               onClick={editable && col.type !== "checkbox" && !isEditingThis
-                ? () => setEditingCell({ id, key: col.key })
+                ? () => setEditingCell({ id: renderKey, key: col.key })
                 : undefined}
             >
               {col.type === "title" ? (
@@ -1119,6 +1181,12 @@ export function CollabTable({
                     title={editable ? "글자=상세 열기 · 빈곳=이름 수정" : undefined}
                   >
                     {v != null && v !== "" ? String(v) : "-"}
+                    {titleSuffixKey && (row as Record<string, unknown>)[titleSuffixKey] != null
+                      && String((row as Record<string, unknown>)[titleSuffixKey]).trim() !== "" ? (
+                      <span className="text-wedly-muted font-normal no-underline">
+                        {" | "}{String((row as Record<string, unknown>)[titleSuffixKey])}
+                      </span>
+                    ) : null}
                     <svg width="10" height="10" viewBox="0 0 12 12" fill="none" className="opacity-40">
                       <path d="M4.5 2.5h5v5M9.5 2.5L3 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
@@ -1126,7 +1194,7 @@ export function CollabTable({
                   {editable && (
                     <button
                       type="button"
-                      onClick={(e) => { e.stopPropagation(); setEditingCell({ id, key: col.key }); }}
+                      onClick={(e) => { e.stopPropagation(); setEditingCell({ id: renderKey, key: col.key }); }}
                       className="inline-flex items-center px-1.5 py-0.5 rounded text-wedly-t2 hover:text-wedly-accent-ink hover:bg-wedly-bg-blue transition-colors"
                       title="상호명 수정"
                     >
@@ -1218,7 +1286,7 @@ export function CollabTable({
         })}
       </tr>
     );
-  }, [activeColumns, checkedIds, toggleCheck, stickyOffsets, rowIdKey, onOpenRow, onRowHover, renderFieldValue, getRowColorClass, editingCell, isCellEditable, onCellEdit, editConfig]);
+  }, [activeColumns, checkedIds, toggleCheck, stickyOffsets, rowIdKey, onOpenRow, onRowHover, renderFieldValue, getRowColorClass, editingCell, isCellEditable, onCellEdit, editConfig, continuationKeys, groupSharedKeys, titleSuffixKey]);
 
   return (
     <div className={maximized ? "fixed inset-0 z-[70] bg-white overflow-y-auto p-3 sm:p-4" : undefined}>
@@ -1260,8 +1328,8 @@ export function CollabTable({
         setPageSizeAndStore={setPageSize}
         currentPage={currentPage}
         setCurrentPage={setCurrentPage}
-        totalPages={totalPages}
-        totalRows={sortedRows.length}
+        totalPages={effTotalPages}
+        totalRows={effTotalRows}
         showPageBox={true}
         trailingControls={
           <>
@@ -1307,7 +1375,7 @@ export function CollabTable({
       <div className="mt-2">
       <MobileCardList
         mobileViewMode={mobileViewMode}
-        pagedData={pagedData}
+        pagedData={effPagedData}
         sortedDataLength={sortedRows.length}
         mobileCardFields={mobile?.cardFields ?? []}
         allColumns={columns}
@@ -1317,6 +1385,7 @@ export function CollabTable({
         statusKey={mobile?.statusKey ?? ""}
         getStatusClass={mobileStatusClass}
         titleKey={mobileTitleKey}
+        titleSuffixKey={titleSuffixKey}
         subtitleLeftKey={mobile?.subtitleLeftKey ?? ""}
         subtitleRightKey={mobile?.subtitleRightKey ?? ""}
         renderSubtitleLeft={mobile?.renderSubtitleLeft}
@@ -1327,7 +1396,7 @@ export function CollabTable({
 
       <DesktopTable
         mobileViewMode={mobileViewMode}
-        pagedData={pagedData}
+        pagedData={effPagedData}
         sortedDataLength={sortedRows.length}
         activeColumns={activeColumns}
         colWidths={colWidths}
@@ -1405,6 +1474,7 @@ export function CollabTable({
         deletedColumns={columnGrouping?.deletedColumns}
         onRestoreColumn={columnGrouping?.onRestoreColumn}
         isDeletable={columnGrouping?.isDeletable}
+        tierExpose={tierExpose}
       />
     </div>
   );

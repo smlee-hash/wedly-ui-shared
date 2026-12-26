@@ -352,7 +352,8 @@ export function parseTiers(raw: unknown, fields: FieldDef[]): TierData[] {
       const v = item[f.key];
       // 수식 컬럼은 화면에서 매번 다시 계산 — 저장값은 신뢰하지 않고 null 로 둠.
       if (f.type === "number" || f.type === "percent" || f.type === "formula") {
-        tier[f.key] = typeof v === "number" ? v : (v === null || v === undefined || v === "" ? null : Number(v) || null);
+        // 글자로 저장된 "0" 도 값이다 — 0 을 빈칸으로 바꾸면 0원·0% 가 사라지고 이를 끌어 쓰는 수식까지 비었다.
+        tier[f.key] = typeof v === "number" ? v : managedNumber(v);
       } else {
         tier[f.key] = typeof v === "string" ? v : "";
       }

@@ -67,12 +67,23 @@ export function filterRowsBySearch(
   });
 }
 
-/** 한국어 정렬. 빈 값은 방향과 무관하게 항상 뒤로.
+/** 금액으로 읽히는 값이면 숫자, 아니면 null(글자 「1,200」도 1200). */
+function sortNumber(v: unknown): number | null {
+  if (typeof v !== "number" && typeof v !== "string") return null;
+  const text = String(v).replace(/,/g, "").trim();
+  const n = Number(text);
+  return text !== "" && Number.isFinite(n) ? n : null;
+}
+
+/** 한국어 정렬(숫자가 든 칸은 크기순 — 숫자로 못 읽는 글자는 숫자 뒤). 빈 값은 방향과 무관하게 항상 뒤로.
  *  다중 AND 정렬 지원: 1순위 기준이 같을 때만 2순위 기준으로 비교.
  *  단일 { key, direction } 또는 배열 SortRule[] 모두 처리(하위호환). */
 export function sortRows(rows: RowData[], sortConfig: SortConfig): RowData[] {
   const rules = normalizeSort(sortConfig);
   if (rules.length === 0) return rows;
+  // 숫자가 하나라도 든 칸만 숫자 칸으로 본다 — 글자뿐인 칸(전화번호·사업자번호)은 글자 순서 그대로다.
+  // 칸 단위로 정해야 숫자와 글자로 저장된 금액이 섞여도 순서가 서로 물고 돌지 않는다.
+  const numericKeys = new Set(rules.map((r) => r.key).filter((key) => rows.some((row) => typeof row[key] === "number")));
   return [...rows].sort((a, b) => {
     for (const { key, direction } of rules) {
       const av = a[key];
@@ -80,9 +91,14 @@ export function sortRows(rows: RowData[], sortConfig: SortConfig): RowData[] {
       if ((av == null || av === "") && (bv == null || bv === "")) continue;
       if (av == null || av === "") return 1;
       if (bv == null || bv === "") return -1;
-      const cmp = direction === "asc"
-        ? String(av).localeCompare(String(bv), "ko")
-        : String(bv).localeCompare(String(av), "ko");
+      const an = numericKeys.has(key) ? sortNumber(av) : null;
+      const bn = numericKeys.has(key) ? sortNumber(bv) : null;
+      let order: number;
+      if (an !== null && bn !== null) order = an - bn;
+      else if (an !== null) order = -1;
+      else if (bn !== null) order = 1;
+      else order = String(av).localeCompare(String(bv), "ko");
+      const cmp = direction === "asc" ? order : -order;
       if (cmp !== 0) return cmp;
     }
     return 0;
@@ -255,4 +271,69 @@ export function resolveInjectedCellEditor(
   args: InjectedEditorArgs,
 ): ReactNode | null {
   return renderEditor ? renderEditor(args) ?? null : null;
+}
+
+export interface GroupedArrangement {
+  pagedRows: RowData[];
+  totalUnits: number;
+  totalPages: number;
+  continuationKeys: Set<string>;
+}
+
+/** 회사(묶음) 정렬에 쓸 대표 줄을 만든다. 순수 — 첫 줄의 얕은 복사본을 돌려주고 원본 줄은 바꾸지 않는다.
+ *  첫 줄=최신 차수에 정렬 칸(예: 계약일)이 비어 있으면 sortRows 가 그 회사를 맨 뒤로 보내므로,
+ *  정렬 규칙의 각 칸마다 비어 있을 때만 다음 줄부터 처음 나오는 값으로 채워 비교한다.
+ *  빈 값 판정은 sortRows 와 같다(null·undefined·""). 끝까지 없으면 그대로 둔다. */
+export function groupSortRepresentative(group: RowData[], rules: SortRule[]): RowData {
+  const rep: RowData = { ...group[0] };
+  for (const { key } of rules) {
+    const v = rep[key];
+    if (v != null && v !== "") continue;
+    for (let i = 1; i < group.length; i++) {
+      const next = group[i][key];
+      if (next != null && next !== "") {
+        rep[key] = next;
+        break;
+      }
+    }
+  }
+  return rep;
+}
+
+/** 펼친 줄을 groupKey(회사)로 묶어 회사 단위 정렬·페이지·건수·연속줄키를 낸다. 순수.
+ *  - 정렬은 각 회사의 대표값(첫 줄, 정렬 칸이 비면 다음 줄 값 — groupSortRepresentative)으로
+ *    sortRows 를 돌려 회사를 재배열(차수 줄은 붙여 둔다).
+ *  - 페이지·건수는 회사(그룹) 단위. continuationKeys = 각 회사의 2번째 이후 줄 _rowKey. */
+export function arrangeGroupedRows(
+  rows: RowData[],
+  opts: { groupKey: string; sortConfig: SortConfig; currentPage: number; pageSize: number; rowKeyField?: string },
+): GroupedArrangement {
+  const { groupKey, sortConfig, currentPage, pageSize, rowKeyField = "_rowKey" } = opts;
+  const map = new Map<string, RowData[]>();
+  const order: string[] = [];
+  for (const r of rows) {
+    const k = String((r as Record<string, unknown>)[groupKey] ?? "");
+    let g = map.get(k);
+    if (!g) { g = []; map.set(k, g); order.push(k); }
+    g.push(r);
+  }
+  let groups = order.map((k) => map.get(k)!);
+  const rules = normalizeSort(sortConfig);
+  if (rules.length) {
+    const reps = groups.map((g, i) => ({ ...groupSortRepresentative(g, rules), __gidx: i }) as RowData);
+    const sortedReps = sortRows(reps, rules);
+    groups = sortedReps.map((r) => groups[(r as Record<string, unknown>).__gidx as number]);
+  }
+  const totalUnits = groups.length;
+  const totalPages = totalPageCount(totalUnits, pageSize);
+  const pageGroups = paginate(groups, currentPage, pageSize);
+  const pagedRows: RowData[] = [];
+  const continuationKeys = new Set<string>();
+  for (const g of pageGroups) {
+    g.forEach((r, idx) => {
+      pagedRows.push(r);
+      if (idx > 0) continuationKeys.add(String((r as Record<string, unknown>)[rowKeyField] ?? ""));
+    });
+  }
+  return { pagedRows, totalUnits, totalPages, continuationKeys };
 }

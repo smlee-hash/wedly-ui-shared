@@ -86,7 +86,7 @@ export function SortPanel({ sort, onSortChange, columns }: Props) {
                   const next = rules.map((r, i) => (i === idx ? { ...r, key: e.target.value } : r));
                   onSortChange(next);
                 }}
-                className="flex-1 rounded-lg border border-wedly-bd bg-white px-2 py-1 text-[12px] text-wedly-navy focus:border-wedly-accent focus:outline-none"
+                className="min-w-0 flex-1 rounded-lg border border-wedly-bd bg-white px-2 py-1 text-[12px] text-wedly-navy focus:border-wedly-accent focus:outline-none"
               >
                 {columns.map((col) => (
                   <option key={col.key} value={col.key}>{col.label}</option>
