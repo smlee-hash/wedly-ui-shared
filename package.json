@@ -46,6 +46,142 @@
       "types": "./src/boardui/index.ts",
       "default": "./src/boardui/index.ts"
     },
+    "./boardui/wedly-wrappers": {
+      "types": "./src/boardui/wedly-wrappers.tsx",
+      "default": "./src/boardui/wedly-wrappers.tsx"
+    },
+    "./boardui/wedly-copy-ko": {
+      "types": "./src/boardui/wedly-copy-ko.tsx",
+      "default": "./src/boardui/wedly-copy-ko.tsx"
+    },
+    "./boardui/wedly-copy-ko-map": {
+      "types": "./src/boardui/wedly-copy-ko-map.ts",
+      "default": "./src/boardui/wedly-copy-ko-map.ts"
+    },
+    "./boardui/wedly-format": {
+      "types": "./src/boardui/wedly-format.ts",
+      "default": "./src/boardui/wedly-format.ts"
+    },
+    "./boardui/components/application/agent-chat/demo-answers": {
+      "types": "./src/boardui/components/application/agent-chat/demo-answers.ts",
+      "default": "./src/boardui/components/application/agent-chat/demo-answers.ts"
+    },
+    "./boardui/components/application/agent-chat/demo-transport": {
+      "types": "./src/boardui/components/application/agent-chat/demo-transport.ts",
+      "default": "./src/boardui/components/application/agent-chat/demo-transport.ts"
+    },
+    "./boardui/components/application/app-shell/starter-notifications": {
+      "types": "./src/boardui/components/application/app-shell/starter-notifications.ts",
+      "default": "./src/boardui/components/application/app-shell/starter-notifications.ts"
+    },
+    "./boardui/components/application/dashboard/dashboard-team-links": {
+      "types": "./src/boardui/components/application/dashboard/dashboard-team-links.ts",
+      "default": "./src/boardui/components/application/dashboard/dashboard-team-links.ts"
+    },
+    "./boardui/components/application/data-grid/data-grid-utils": {
+      "types": "./src/boardui/components/application/data-grid/data-grid-utils.ts",
+      "default": "./src/boardui/components/application/data-grid/data-grid-utils.ts"
+    },
+    "./boardui/components/application/docs/component-preview-hrefs": {
+      "types": "./src/boardui/components/application/docs/component-preview-hrefs.ts",
+      "default": "./src/boardui/components/application/docs/component-preview-hrefs.ts"
+    },
+    "./boardui/components/application/docs/components-index": {
+      "types": "./src/boardui/components/application/docs/components-index.ts",
+      "default": "./src/boardui/components/application/docs/components-index.ts"
+    },
+    "./boardui/components/application/docs/preview-images": {
+      "types": "./src/boardui/components/application/docs/preview-images.ts",
+      "default": "./src/boardui/components/application/docs/preview-images.ts"
+    },
+    "./boardui/components/application/landing/hero-rays/hero-rays-config": {
+      "types": "./src/boardui/components/application/landing/hero-rays/hero-rays-config.ts",
+      "default": "./src/boardui/components/application/landing/hero-rays/hero-rays-config.ts"
+    },
+    "./boardui/components/application/landing/hero-rays/hero-rays-shader": {
+      "types": "./src/boardui/components/application/landing/hero-rays/hero-rays-shader.ts",
+      "default": "./src/boardui/components/application/landing/hero-rays/hero-rays-shader.ts"
+    },
+    "./boardui/components/application/landing/tuning/tuning-types": {
+      "types": "./src/boardui/components/application/landing/tuning/tuning-types.ts",
+      "default": "./src/boardui/components/application/landing/tuning/tuning-types.ts"
+    },
+    "./boardui/components/application/medical/medical-data": {
+      "types": "./src/boardui/components/application/medical/medical-data.ts",
+      "default": "./src/boardui/components/application/medical/medical-data.ts"
+    },
+    "./boardui/components/application/settings/settings-appearance-data": {
+      "types": "./src/boardui/components/application/settings/settings-appearance-data.ts",
+      "default": "./src/boardui/components/application/settings/settings-appearance-data.ts"
+    },
+    "./boardui/components/application/settings/settings-billing-data": {
+      "types": "./src/boardui/components/application/settings/settings-billing-data.ts",
+      "default": "./src/boardui/components/application/settings/settings-billing-data.ts"
+    },
+    "./boardui/components/application/settings/settings-developer-data": {
+      "types": "./src/boardui/components/application/settings/settings-developer-data.ts",
+      "default": "./src/boardui/components/application/settings/settings-developer-data.ts"
+    },
+    "./boardui/components/application/settings/settings-git-data": {
+      "types": "./src/boardui/components/application/settings/settings-git-data.ts",
+      "default": "./src/boardui/components/application/settings/settings-git-data.ts"
+    },
+    "./boardui/components/application/settings/settings-plugins-data": {
+      "types": "./src/boardui/components/application/settings/settings-plugins-data.ts",
+      "default": "./src/boardui/components/application/settings/settings-plugins-data.ts"
+    },
+    "./boardui/components/application/settings/settings-rules-data": {
+      "types": "./src/boardui/components/application/settings/settings-rules-data.ts",
+      "default": "./src/boardui/components/application/settings/settings-rules-data.ts"
+    },
+    "./boardui/components/application/settings/settings-skills-data": {
+      "types": "./src/boardui/components/application/settings/settings-skills-data.ts",
+      "default": "./src/boardui/components/application/settings/settings-skills-data.ts"
+    },
+    "./boardui/components/application/templates/pro-prompt-rays": {
+      "types": "./src/boardui/components/application/templates/pro-prompt-rays.ts",
+      "default": "./src/boardui/components/application/templates/pro-prompt-rays.ts"
+    },
+    "./boardui/components/application/theme/accent": {
+      "types": "./src/boardui/components/application/theme/accent.ts",
+      "default": "./src/boardui/components/application/theme/accent.ts"
+    },
+    "./boardui/components/application/theme/use-accent-selection": {
+      "types": "./src/boardui/components/application/theme/use-accent-selection.ts",
+      "default": "./src/boardui/components/application/theme/use-accent-selection.ts"
+    },
+    "./boardui/components/base/dropdown/menu-styles": {
+      "types": "./src/boardui/components/base/dropdown/menu-styles.ts",
+      "default": "./src/boardui/components/base/dropdown/menu-styles.ts"
+    },
+    "./boardui/components/base/social-button/social-color-logos": {
+      "types": "./src/boardui/components/base/social-button/social-color-logos.ts",
+      "default": "./src/boardui/components/base/social-button/social-color-logos.ts"
+    },
+    "./boardui/components/base/social-button/social-providers": {
+      "types": "./src/boardui/components/base/social-button/social-providers.ts",
+      "default": "./src/boardui/components/base/social-button/social-providers.ts"
+    },
+    "./boardui/components/base/token-input/token-input-editing": {
+      "types": "./src/boardui/components/base/token-input/token-input-editing.ts",
+      "default": "./src/boardui/components/base/token-input/token-input-editing.ts"
+    },
+    "./boardui/components/base/token-input/token-input-model": {
+      "types": "./src/boardui/components/base/token-input/token-input-model.ts",
+      "default": "./src/boardui/components/base/token-input/token-input-model.ts"
+    },
+    "./boardui/components/base/token-input/token-input-view": {
+      "types": "./src/boardui/components/base/token-input/token-input-view.ts",
+      "default": "./src/boardui/components/base/token-input/token-input-view.ts"
+    },
+    "./boardui/components/base/token-input/trigger-match": {
+      "types": "./src/boardui/components/base/token-input/trigger-match.ts",
+      "default": "./src/boardui/components/base/token-input/trigger-match.ts"
+    },
+    "./boardui/components/base/token-input/undo-stack": {
+      "types": "./src/boardui/components/base/token-input/undo-stack.ts",
+      "default": "./src/boardui/components/base/token-input/undo-stack.ts"
+    },
     "./boardui/components/*": {
       "types": "./src/boardui/components/*.tsx",
       "default": "./src/boardui/components/*.tsx"
@@ -93,12 +229,24 @@
     "xlsx": "^0.18.5 || 0.20.3"
   },
   "peerDependenciesMeta": {
-    "@internationalized/date": { "optional": true },
-    "@remixicon/react": { "optional": true },
-    "@tanstack/react-table": { "optional": true },
-    "motion": { "optional": true },
-    "react-aria-components": { "optional": true },
-    "recharts": { "optional": true }
+    "@internationalized/date": {
+      "optional": true
+    },
+    "@remixicon/react": {
+      "optional": true
+    },
+    "@tanstack/react-table": {
+      "optional": true
+    },
+    "motion": {
+      "optional": true
+    },
+    "react-aria-components": {
+      "optional": true
+    },
+    "recharts": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@eslint/js": "9.39.4",

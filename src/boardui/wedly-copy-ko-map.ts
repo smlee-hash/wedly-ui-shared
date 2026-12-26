@@ -154,8 +154,9 @@ const DYNAMIC_RULES: ReadonlyArray<[RegExp, (...args: string[]) => string]> = [
 export function translateBoardUiToKo(text: string): string {
   const trimmed = text.trim();
   if (!trimmed) return text;
-  const direct = BOARDUI_KO_EXACT[trimmed];
-  if (direct) return text.replace(trimmed, direct);
+  if (Object.hasOwn(BOARDUI_KO_EXACT, trimmed)) {
+    return text.replace(trimmed, BOARDUI_KO_EXACT[trimmed]);
+  }
   for (const [pattern, formatter] of DYNAMIC_RULES) {
     const match = trimmed.match(pattern);
     if (match) {

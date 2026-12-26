@@ -15,7 +15,7 @@ export function WedlyBoardUiProvider({
 }) {
   const translate = (text: string) => {
     const trimmed = text.trim();
-    if (extraDictionary && trimmed in extraDictionary) {
+    if (extraDictionary && Object.hasOwn(extraDictionary, trimmed)) {
       return text.replace(trimmed, extraDictionary[trimmed]);
     }
     return translateBoardUiToKo(text);
