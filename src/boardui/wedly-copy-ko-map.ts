@@ -136,6 +136,13 @@ export const BOARDUI_KO_EXACT: Readonly<Record<string, string>> = {
   "Attach file": "파일 첨부",
   "Demo mode: the answers are scripted. Add AI_API_KEY for a real model.":
     "미리보기 모드입니다. 실제 AI 연결은 WEDLY 구독 실행 경로를 사용합니다.",
+
+  // DataGrid toolbar & summary (non-duplicate additions)
+  "Clear filters": "필터 초기화",
+  "Read-only": "읽기 전용",
+  "Count": "건수",
+  "Sum": "합계",
+  "Avg": "평균",
 };
 
 const DYNAMIC_RULES: ReadonlyArray<[RegExp, (...args: string[]) => string]> = [

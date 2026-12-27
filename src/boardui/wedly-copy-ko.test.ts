@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { translateBoardUiToKo } from "./wedly-copy-ko-map";
 import { formatWedlyCellValue } from "./wedly-format";
+import { parseGridClipboard, parseGridValue, serializeGridRows } from "./components/application/data-grid/data-grid-utils";
 
 function walkFiles(dir: string, acc: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -128,5 +129,16 @@ describe("NO.1100 BoardUI 무료 공용 패키지 한국어화 · 배럴 · expo
       );
     }
     expect(() => statSync(path.join(repoRoot, "app/api/chat/route.ts"))).toThrow();
+  });
+
+  it("DataGrid 클립보드 복원(선행 ' 제거)과 null/빈값 입력 방어가 안전하게 동작한다 (2차 보강)", () => {
+    const serialized = serializeGridRows([["=SUM(A1:A2)", "+82-10-0000-0000", "가람정밀"]], "\t");
+    expect(serialized).toContain("'=SUM(A1:A2)");
+    const parsed = parseGridClipboard(serialized);
+    expect(parsed).toEqual([["=SUM(A1:A2)", "+82-10-0000-0000", "가람정밀"]]);
+
+    expect(parseGridValue(null, { type: "text" })).toBe("");
+    expect(parseGridValue(undefined, { type: "text" })).toBe("");
+    expect(() => parseGridValue(null, { type: "number" })).toThrow("올바른 숫자를 입력해 주세요.");
   });
 });

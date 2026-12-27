@@ -20,13 +20,14 @@ const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
  * link to pricing in place of the site's dialog. Gone for good once closed.
  * Counts are the catalogue as of September 2026; update them when Pro grows.
  */
-export function ProOfferCard() {
+export function ProOfferCard({ showOffer = false }: { showOffer?: boolean } = {}) {
   const localize = useTemplateCopy();
   const [open, setOpen] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
   const theme = useThemeMode();
 
   useEffect(() => {
+    if (!showOffer) return;
     try {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- reading the dismissal and the motion preference after mount; neither has a render-time source (만료 2027-06-30, 승인 이상민)
       setOpen(!window.localStorage.getItem(DISMISSED_KEY));
@@ -34,9 +35,9 @@ export function ProOfferCard() {
       setOpen(true);
     }
     setReduceMotion(window.matchMedia(REDUCED_MOTION_QUERY).matches);
-  }, []);
+  }, [showOffer]);
 
-  if (!open) return null;
+  if (!showOffer || !open) return null;
 
   const rays =
     theme === "dark"

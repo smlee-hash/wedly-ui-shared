@@ -14,6 +14,7 @@ import { Select, SelectItem } from "@wedly/ui-shared/boardui/components/base/sel
 import { SegmentedControl, SegmentedControlItem } from "@wedly/ui-shared/boardui/components/base/segmented-control/segmented-control";
 import { Tooltip, TooltipTrigger } from "@wedly/ui-shared/boardui/components/base/tooltip/tooltip";
 import { useDirection } from "@wedly/ui-shared/boardui/components/foundations/direction/direction";
+import { useTemplateCopy } from "@wedly/ui-shared/boardui/components/foundations/template-copy/template-copy";
 import { cx } from "@wedly/ui-shared/boardui/utils/cx";
 import { applyGridEdits, columnLetter, parseGridClipboard, parseGridValue, serializeGridRows } from "./data-grid-utils";
 import type { GridCell, GridEdit } from "./data-grid-utils";
@@ -62,17 +63,19 @@ const compactMenuItem = "px-2 py-1.5 text-body-regular";
 const neutralButton = "bg-transparent text-text-secondary hover:bg-background-secondary-hover active:bg-background-secondary-hover disabled:bg-transparent disabled:text-text-tertiary";
 
 function GridMenuTrigger({ label, icon: Icon, count }: { label: string; icon: typeof RiSearchLine; count?: number }) {
-  return <TooltipTrigger>
+  const localize = useTemplateCopy();
+  return localize(<TooltipTrigger>
     <DropdownTrigger aria-label={label} className={cx(menuTrigger, "relative overflow-visible")}>
       <Icon className={buttonStyles.icon.small} aria-hidden />
       {!!count && <span aria-hidden className="absolute -end-1 -top-1 flex size-4 items-center justify-center rounded-full bg-accent-100 text-caption-1-semibold text-accent-700">{count}</span>}
     </DropdownTrigger>
     <Tooltip>{label}</Tooltip>
-  </TooltipTrigger>;
+  </TooltipTrigger>);
 }
 
 function GridAction({ label, icon, disabled, onClick }: { label: string; icon: typeof RiSearchLine; disabled?: boolean; onClick: () => void }) {
-  return <TooltipTrigger><Focusable><Button variant="secondary" size="small" iconOnly leadingIcon={icon} aria-label={label} disabled={disabled} onClick={onClick} /></Focusable><Tooltip>{label}</Tooltip></TooltipTrigger>;
+  const localize = useTemplateCopy();
+  return localize(<TooltipTrigger><Focusable><Button variant="secondary" size="small" iconOnly leadingIcon={icon} aria-label={label} disabled={disabled} onClick={onClick} /></Focusable><Tooltip>{label}</Tooltip></TooltipTrigger>);
 }
 
 function GridToolbarContent({ children }: { children: ReactNode }) {
@@ -102,6 +105,7 @@ function GridScrollFade({ scrollTop }: { scrollTop: number }) {
 function GridFilters<T>({ columns, options, filters, onChange }: {
   columns: readonly DataGridColumn<T>[]; options: Record<string, readonly string[]>; filters: Record<string, string>; onChange: (filters: Record<string, string>) => void;
 }) {
+  const localize = useTemplateCopy();
   const [columnKey, setColumnKey] = useState(columns[0]?.key);
   const [search, setSearch] = useState("");
   const [scrollTop, setScrollTop] = useState(0);
@@ -113,7 +117,7 @@ function GridFilters<T>({ columns, options, filters, onChange }: {
     if (value === undefined) delete next[column.key]; else next[column.key] = value;
     onChange(next);
   }
-  return <div className="flex flex-col gap-2">
+  return localize(<div className="flex flex-col gap-2">
     {column ? <>
       <SegmentedControl aria-label="Filter column" selectedKeys={[column.key]} className="w-full flex-wrap" onSelectionChange={(keys) => {
         const key = Array.from(keys)[0];
@@ -130,7 +134,7 @@ function GridFilters<T>({ columns, options, filters, onChange }: {
       </div>
     </> : <p className="p-2 text-body-2-regular text-text-secondary">Add filterable columns to enable filters.</p>}
     {Object.keys(filters).length > 0 && <div className="border-t border-separator-border pt-1"><Button variant="ghost" size="small" className={cx(neutralButton, "w-full")} onClick={() => onChange({})}>Clear filters</Button></div>}
-  </div>;
+  </div>);
 }
 
 function GridEditor<T>({ column, row, autoFocus = true, onCommit, onCancel }: {
@@ -454,7 +458,8 @@ export function DataGrid<T extends object>({
   // Isolate content layers so scrolling text and editors stay below frozen cells.
   const cellClass = (c: number) => cx("relative isolate flex min-w-0 items-center border-e border-border-table px-3 text-body-regular text-text-primary", c === 0 && freezeFirstColumn && "sticky z-10 bg-background-primary-default");
 
-  return (
+  const localize = useTemplateCopy();
+  return localize(
     <div dir={direction} data-data-grid className={cx("w-full min-w-0 overflow-hidden rounded-2xl border border-border-button-default bg-background-primary-default", className)}>
       <div data-grid-toolbar className="grid border-b border-border-table px-2 py-[7px]">
         <AnimatePresence initial={false}>

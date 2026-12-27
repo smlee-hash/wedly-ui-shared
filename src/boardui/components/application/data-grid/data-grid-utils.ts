@@ -10,16 +10,17 @@ export function columnLetter(index: number): string {
   return result;
 }
 
-export function parseGridValue(value: string, column: { type?: "text" | "number" | "select"; options?: readonly string[]; min?: number; max?: number }): string | number {
+export function parseGridValue(value: string | null | undefined, column: { type?: "text" | "number" | "select"; options?: readonly string[]; min?: number; max?: number }): string | number {
+  const safeValue = value === null || value === undefined ? "" : String(value);
   if (column.type === "number") {
-    const number = Number(value.trim());
-    if (!value.trim() || !Number.isFinite(number)) throw new Error("Enter a valid number.");
-    if (column.min !== undefined && number < column.min) throw new Error(`The minimum is ${column.min}.`);
-    if (column.max !== undefined && number > column.max) throw new Error(`The maximum is ${column.max}.`);
+    const number = Number(safeValue.trim());
+    if (!safeValue.trim() || !Number.isFinite(number)) throw new Error("올바른 숫자를 입력해 주세요.");
+    if (column.min !== undefined && number < column.min) throw new Error(`최솟값은 ${column.min}입니다.`);
+    if (column.max !== undefined && number > column.max) throw new Error(`최댓값은 ${column.max}입니다.`);
     return number;
   }
-  if (column.type === "select" && !column.options?.includes(value)) throw new Error("Choose one of the available options.");
-  return value;
+  if (column.type === "select" && !column.options?.includes(safeValue)) throw new Error("허용된 선택지 중에서 골라 주세요.");
+  return safeValue;
 }
 
 export function applyGridEdits<T>(data: readonly T[], getRowId: (row: T) => string, edits: readonly GridEdit<T>[], undo = false): T[] {
@@ -39,22 +40,28 @@ export function applyGridEdits<T>(data: readonly T[], getRowId: (row: T) => stri
 }
 
 /** Round-trips quotes, tabs, and newlines copied from a spreadsheet. */
-export function parseGridClipboard(text: string): string[][] {
+export function parseGridClipboard(text: string | null | undefined, stripSpreadsheetFormulaQuote = true): string[][] {
+  const safeText = text === null || text === undefined ? "" : String(text);
   const rows: string[][] = [[]];
   let field = "", quoted = false;
-  const source = text.replace(/\r\n?/g, "\n");
+  const source = safeText.replace(/\r\n?/g, "\n");
+  const pushField = (raw: string) => {
+    // serializeGridRows가 엑셀 수식 방지를 위해 붙인 선행 '를 붙여넣기 시 안전하게 복원한다.
+    const clean = stripSpreadsheetFormulaQuote && /^'[\s]*[=+@-]/.test(raw) ? raw.slice(1) : raw;
+    rows[rows.length - 1].push(clean);
+  };
   for (let i = 0; i < source.length; i++) {
     const char = source[i];
     if (char === '"' && (quoted || field === "")) {
       if (quoted && source[i + 1] === '"') { field += '"'; i++; }
       else quoted = !quoted;
     } else if (!quoted && (char === "\t" || char === "\n")) {
-      rows[rows.length - 1].push(field);
+      pushField(field);
       field = "";
       if (char === "\n") rows.push([]);
     } else field += char;
   }
-  rows[rows.length - 1].push(field);
+  pushField(field);
   if (source.endsWith("\n") && rows[rows.length - 1].length === 1 && rows[rows.length - 1][0] === "") rows.pop();
   return rows;
 }

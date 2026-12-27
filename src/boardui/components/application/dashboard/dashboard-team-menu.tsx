@@ -25,8 +25,8 @@ import {
   Popover as AriaPopover,
 } from "react-aria-components";
 import { ThemeToggle } from "@wedly/ui-shared/boardui/components/application/theme/theme-toggle";
-import { Avatar } from "@wedly/ui-shared/boardui/components/base/avatar/avatar";
 import { Counter } from "@wedly/ui-shared/boardui/components/base/badges/counter";
+import { WedlyLogoMark } from "@wedly/ui-shared/boardui/components/foundations/brand/logo";
 import { ChevronDownSmall, ChevronUpDownSmall } from "@wedly/ui-shared/boardui/components/foundations/icons/chevrons";
 import { cx } from "@wedly/ui-shared/boardui/utils/cx";
 
@@ -201,7 +201,7 @@ export function DashboardTeamMenu({
     <AriaDialogTrigger isOpen={isOpen} onOpenChange={setIsOpen}>
       {isRow ? (
         <AriaButton
-          aria-label="Board team"
+          aria-label="WEDLY 팀 메뉴"
           onPointerLeave={() => {
             if (suppressHover) onHoverSuppressionEnd?.();
           }}
@@ -216,17 +216,19 @@ export function DashboardTeamMenu({
             className,
           )}
         >
-          <Avatar size="md" color="blue" src="/brand/boardui_logo_circle.webp" alt="Board team" />
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent-50 text-accent-600">
+            <WedlyLogoMark className="size-5" />
+          </span>
           <Collapsible collapsed={collapsed}>
             <span className="flex items-center gap-0.5">
-              <span className="text-body-medium whitespace-nowrap text-text-primary">Board team</span>
+              <span className="text-body-medium whitespace-nowrap text-text-primary">WEDLY</span>
               <ChevronUpDownSmall className="size-4 shrink-0 text-foreground-icon-tertiary" />
             </span>
           </Collapsible>
         </AriaButton>
       ) : (
       <AriaButton
-        aria-label="Board team"
+        aria-label="WEDLY 팀 메뉴"
         className={cx(
           "flex cursor-pointer items-center overflow-hidden outline-none",
           "border-2 border-transparent hover:border-border-button-hover",
@@ -241,11 +243,13 @@ export function DashboardTeamMenu({
         )}
       >
         <span className="flex min-w-0 items-center gap-2">
-          <Avatar size="md" color="blue" src="/brand/boardui_logo_circle.webp" alt="Board team" />
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent-50 text-accent-600">
+            <WedlyLogoMark className="size-5" />
+          </span>
           <Collapsible collapsed={collapsed}>
             <span className="flex min-w-0 flex-col items-start justify-center">
-              <span className="text-body-medium whitespace-nowrap text-text-primary">Board team</span>
-              <span className="text-body-regular whitespace-nowrap text-text-secondary">hi@boardui.com</span>
+              <span className="text-body-medium whitespace-nowrap text-text-primary">WEDLY</span>
+              <span className="text-body-regular whitespace-nowrap text-text-secondary">office@wedly.kr</span>
             </span>
           </Collapsible>
         </span>
@@ -269,13 +273,15 @@ export function DashboardTeamMenu({
           "data-[exiting]:opacity-0 data-[exiting]:scale-95 data-[exiting]:blur-[2px]",
         )}
       >
-        <AriaDialog aria-label="Board team menu" className="flex flex-col gap-1 outline-none">
+        <AriaDialog aria-label="WEDLY 팀 메뉴" className="flex flex-col gap-1 outline-none">
           {/* Header */}
           <div className="flex w-full items-center gap-2 px-2 pt-1">
-            <Avatar size="md" color="blue" src="/brand/boardui_logo_circle.webp" alt="Board team" />
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent-50 text-accent-600">
+              <WedlyLogoMark className="size-5" />
+            </span>
             <div className="flex min-w-0 flex-col items-start justify-center">
-              <span className="text-body-medium whitespace-nowrap text-text-primary">Board team</span>
-              <span className="text-body-regular whitespace-nowrap text-text-secondary">hi@boardui.com</span>
+              <span className="text-body-medium whitespace-nowrap text-text-primary">WEDLY</span>
+              <span className="text-body-regular whitespace-nowrap text-text-secondary">office@wedly.kr</span>
             </div>
           </div>
 
@@ -306,9 +312,9 @@ export function DashboardTeamMenu({
 
           {/* Footer */}
           <div className="flex w-full items-center justify-between px-2 py-1">
-            <span className="text-body-2-medium whitespace-nowrap text-text-tertiary">BoardUI</span>
+            <span className="text-body-2-medium whitespace-nowrap text-text-tertiary">WEDLY</span>
             <span className="inline-flex items-center justify-center rounded-sm bg-background-tertiary-default px-1 py-px text-body-2-medium whitespace-nowrap text-text-tertiary">
-              v1.0.1
+              ERP
             </span>
           </div>
         </AriaDialog>
