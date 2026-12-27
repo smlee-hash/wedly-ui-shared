@@ -26,7 +26,7 @@ import {
 } from "react-aria-components";
 import { ThemeToggle } from "@wedly/ui-shared/boardui/components/application/theme/theme-toggle";
 import { Counter } from "@wedly/ui-shared/boardui/components/base/badges/counter";
-import { WedlyLogoMark } from "@wedly/ui-shared/boardui/components/foundations/brand/logo";
+import { WedlyLogoMark } from "@wedly/ui-shared/boardui/wedly-wrappers";
 import { ChevronDownSmall, ChevronUpDownSmall } from "@wedly/ui-shared/boardui/components/foundations/icons/chevrons";
 import { cx } from "@wedly/ui-shared/boardui/utils/cx";
 

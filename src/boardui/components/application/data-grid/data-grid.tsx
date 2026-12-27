@@ -62,20 +62,30 @@ const menuTrigger = cx(buttonStyles.base, buttonStyles.size.small, buttonStyles.
 const compactMenuItem = "px-2 py-1.5 text-body-regular";
 const neutralButton = "bg-transparent text-text-secondary hover:bg-background-secondary-hover active:bg-background-secondary-hover disabled:bg-transparent disabled:text-text-tertiary";
 
-function GridMenuTrigger({ label, icon: Icon, count }: { label: string; icon: typeof RiSearchLine; count?: number }) {
+function useChromeText() {
   const localize = useTemplateCopy();
-  return localize(<TooltipTrigger>
-    <DropdownTrigger aria-label={label} className={cx(menuTrigger, "relative overflow-visible")}>
+  return (text: string): string => {
+    const translated = localize(text);
+    return typeof translated === "string" ? translated : text;
+  };
+}
+
+function GridMenuTrigger({ label, icon: Icon, count }: { label: string; icon: typeof RiSearchLine; count?: number }) {
+  const t = useChromeText();
+  const translatedLabel = t(label);
+  return <TooltipTrigger>
+    <DropdownTrigger aria-label={translatedLabel} className={cx(menuTrigger, "relative overflow-visible")}>
       <Icon className={buttonStyles.icon.small} aria-hidden />
       {!!count && <span aria-hidden className="absolute -end-1 -top-1 flex size-4 items-center justify-center rounded-full bg-accent-100 text-caption-1-semibold text-accent-700">{count}</span>}
     </DropdownTrigger>
-    <Tooltip>{label}</Tooltip>
-  </TooltipTrigger>);
+    <Tooltip>{translatedLabel}</Tooltip>
+  </TooltipTrigger>;
 }
 
 function GridAction({ label, icon, disabled, onClick }: { label: string; icon: typeof RiSearchLine; disabled?: boolean; onClick: () => void }) {
-  const localize = useTemplateCopy();
-  return localize(<TooltipTrigger><Focusable><Button variant="secondary" size="small" iconOnly leadingIcon={icon} aria-label={label} disabled={disabled} onClick={onClick} /></Focusable><Tooltip>{label}</Tooltip></TooltipTrigger>);
+  const t = useChromeText();
+  const translatedLabel = t(label);
+  return <TooltipTrigger><Focusable><Button variant="secondary" size="small" iconOnly leadingIcon={icon} aria-label={translatedLabel} disabled={disabled} onClick={onClick} /></Focusable><Tooltip>{translatedLabel}</Tooltip></TooltipTrigger>;
 }
 
 function GridToolbarContent({ children }: { children: ReactNode }) {
@@ -105,7 +115,7 @@ function GridScrollFade({ scrollTop }: { scrollTop: number }) {
 function GridFilters<T>({ columns, options, filters, onChange }: {
   columns: readonly DataGridColumn<T>[]; options: Record<string, readonly string[]>; filters: Record<string, string>; onChange: (filters: Record<string, string>) => void;
 }) {
-  const localize = useTemplateCopy();
+  const t = useChromeText();
   const [columnKey, setColumnKey] = useState(columns[0]?.key);
   const [search, setSearch] = useState("");
   const [scrollTop, setScrollTop] = useState(0);
@@ -117,24 +127,24 @@ function GridFilters<T>({ columns, options, filters, onChange }: {
     if (value === undefined) delete next[column.key]; else next[column.key] = value;
     onChange(next);
   }
-  return localize(<div className="flex flex-col gap-2">
+  return <div className="flex flex-col gap-2">
     {column ? <>
-      <SegmentedControl aria-label="Filter column" selectedKeys={[column.key]} className="w-full flex-wrap" onSelectionChange={(keys) => {
+      <SegmentedControl aria-label={t("Filter")} selectedKeys={[column.key]} className="w-full flex-wrap" onSelectionChange={(keys) => {
         const key = Array.from(keys)[0];
         if (key !== undefined) setColumnKey(String(key) as DataGridColumn<T>["key"]);
         setSearch(""); setScrollTop(0); if (scrollRef.current) scrollRef.current.scrollTop = 0;
       }}>{columns.map((item) => <SegmentedControlItem key={item.key} id={item.key} className="flex-1 gap-1.5">{item.header}{filters[item.key] !== undefined && <span aria-label="Filtered" className="size-1.5 rounded-full bg-accent-500" />}</SegmentedControlItem>)}</SegmentedControl>
-      <Input aria-label={`Search ${column.header} filters`} placeholder={`Search ${column.header.toLowerCase()}`} value={search} onChange={(value) => { setSearch(value); if (scrollRef.current) scrollRef.current.scrollTop = 0; setScrollTop(0); }} leadingIcon={RiSearchLine} size="small" className="px-1" fieldClassName="bg-background-secondary-default" />
+      <Input aria-label={`${column.header} ${t("Search")}`} placeholder={`${column.header} ${t("Search")}`} value={search} onChange={(value) => { setSearch(value); if (scrollRef.current) scrollRef.current.scrollTop = 0; setScrollTop(0); }} leadingIcon={RiSearchLine} size="small" className="px-1" fieldClassName="bg-background-secondary-default" />
       <div className="relative">
-        <div ref={scrollRef} aria-label={`${column.header} filter values`} className="flex max-h-64 flex-col gap-0.5 overflow-y-auto [scrollbar-width:thin]" onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}>
-          <DropdownItem className={compactMenuItem} selected={filters[column.key] === undefined} onSelect={() => changeFilter()}><span className="flex-1">All {column.header.toLowerCase()}</span>{filters[column.key] === undefined && <RiCheckLine className="size-4" aria-hidden />}</DropdownItem>
-          {options[column.key].filter((option) => option.toLocaleLowerCase().includes(search.toLocaleLowerCase())).map((option) => <DropdownItem key={option} className={compactMenuItem} selected={filters[column.key] === option} onSelect={() => changeFilter(option)}><span className="min-w-0 flex-1 truncate">{option || "Empty"}</span>{filters[column.key] === option && <RiCheckLine className="size-4 shrink-0" aria-hidden />}</DropdownItem>)}
+        <div ref={scrollRef} aria-label={`${column.header} ${t("Filter")}`} className="flex max-h-64 flex-col gap-0.5 overflow-y-auto [scrollbar-width:thin]" onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}>
+          <DropdownItem className={compactMenuItem} selected={filters[column.key] === undefined} onSelect={() => changeFilter()}><span className="flex-1">{t("All")} ({column.header})</span>{filters[column.key] === undefined && <RiCheckLine className="size-4" aria-hidden />}</DropdownItem>
+          {options[column.key].filter((option) => option.toLocaleLowerCase().includes(search.toLocaleLowerCase())).map((option) => <DropdownItem key={option} className={compactMenuItem} selected={filters[column.key] === option} onSelect={() => changeFilter(option)}><span className="min-w-0 flex-1 truncate">{option || t("Empty")}</span>{filters[column.key] === option && <RiCheckLine className="size-4 shrink-0" aria-hidden />}</DropdownItem>)}
         </div>
         <GridScrollFade scrollTop={scrollTop} />
       </div>
     </> : <p className="p-2 text-body-2-regular text-text-secondary">Add filterable columns to enable filters.</p>}
-    {Object.keys(filters).length > 0 && <div className="border-t border-separator-border pt-1"><Button variant="ghost" size="small" className={cx(neutralButton, "w-full")} onClick={() => onChange({})}>Clear filters</Button></div>}
-  </div>);
+    {Object.keys(filters).length > 0 && <div className="border-t border-separator-border pt-1"><Button variant="ghost" size="small" className={cx(neutralButton, "w-full")} onClick={() => onChange({})}>{t("Clear filters")}</Button></div>}
+  </div>;
 }
 
 function GridEditor<T>({ column, row, autoFocus = true, onCommit, onCancel }: {
@@ -458,15 +468,15 @@ export function DataGrid<T extends object>({
   // Isolate content layers so scrolling text and editors stay below frozen cells.
   const cellClass = (c: number) => cx("relative isolate flex min-w-0 items-center border-e border-border-table px-3 text-body-regular text-text-primary", c === 0 && freezeFirstColumn && "sticky z-10 bg-background-primary-default");
 
-  const localize = useTemplateCopy();
-  return localize(
+  const t = useChromeText();
+  return (
     <div dir={direction} data-data-grid className={cx("w-full min-w-0 overflow-hidden rounded-2xl border border-border-button-default bg-background-primary-default", className)}>
       <div data-grid-toolbar className="grid border-b border-border-table px-2 py-[7px]">
         <AnimatePresence initial={false}>
         {visibleSelected > 0 ? <GridToolbarContent key="selection">
           <div className="flex min-h-10 min-w-0 items-center gap-2">
-            <span className="text-body-medium text-text-primary">{visibleSelected.toLocaleString()} {visibleSelected === 1 ? "row selected" : "rows selected"}</span>
-            <TooltipTrigger><Focusable><CloseButton size="2xs" aria-label="Clear row selection" onClick={() => setSelectedRows(new Set())} /></Focusable><Tooltip>Clear row selection</Tooltip></TooltipTrigger>
+            <span className="text-body-medium text-text-primary">{t(`${visibleSelected.toLocaleString()} ${visibleSelected === 1 ? "row selected" : "rows selected"}`)}</span>
+            <TooltipTrigger><Focusable><CloseButton size="2xs" aria-label={t("Clear row selection")} onClick={() => setSelectedRows(new Set())} /></Focusable><Tooltip>{t("Clear row selection")}</Tooltip></TooltipTrigger>
           </div>
           <div className="ms-auto flex items-center gap-1.5">
             <GridAction label="Delete selected rows" icon={RiDeleteBinLine} disabled={!onDataChange} onClick={deleteSelectedRows} />
@@ -475,23 +485,23 @@ export function DataGrid<T extends object>({
           </div>
         </GridToolbarContent> : <GridToolbarContent key="default">
           <div className="order-1 flex min-h-10 shrink-0 flex-col justify-center">
-            <span className="whitespace-nowrap text-body-medium text-text-tertiary">Total Results</span>
-            <span data-grid-row-count className="whitespace-nowrap text-body-medium text-text-primary">{rows.length.toLocaleString()} {rows.length === 1 ? "row" : "rows"}</span>
+            <span className="whitespace-nowrap text-body-medium text-text-tertiary">{t("Total Results")}</span>
+            <span data-grid-row-count className="whitespace-nowrap text-body-medium text-text-primary">{t(`${rows.length.toLocaleString()} ${rows.length === 1 ? "row" : "rows"}`)}</span>
           </div>
           <div className="order-3 ms-auto flex basis-full flex-wrap items-center justify-end gap-1.5 sm:order-2 sm:basis-auto sm:flex-1 sm:flex-nowrap">
-            <TooltipTrigger><Focusable><Button variant="secondary" size="small" iconOnly leadingIcon={RiArrowGoBackLine} aria-label="Undo edit" disabled={!history.undo.length || !onDataChange} onClick={() => travelHistory(true)} /></Focusable><Tooltip>Undo</Tooltip></TooltipTrigger>
-            <TooltipTrigger><Focusable><Button variant="secondary" size="small" iconOnly leadingIcon={RiArrowGoForwardLine} aria-label="Redo edit" disabled={!history.redo.length || !onDataChange} onClick={() => travelHistory(false)} /></Focusable><Tooltip>Redo</Tooltip></TooltipTrigger>
+            <TooltipTrigger><Focusable><Button variant="secondary" size="small" iconOnly leadingIcon={RiArrowGoBackLine} aria-label={t("Undo edit")} disabled={!history.undo.length || !onDataChange} onClick={() => travelHistory(true)} /></Focusable><Tooltip>{t("Undo")}</Tooltip></TooltipTrigger>
+            <TooltipTrigger><Focusable><Button variant="secondary" size="small" iconOnly leadingIcon={RiArrowGoForwardLine} aria-label={t("Redo edit")} disabled={!history.redo.length || !onDataChange} onClick={() => travelHistory(false)} /></Focusable><Tooltip>{t("Redo")}</Tooltip></TooltipTrigger>
             <div className="mx-1 h-5 w-px bg-separator-border" />
             <Dropdown>
               <GridMenuTrigger label="Filter" icon={RiFilter3Line} count={filterCount} />
-              <DropdownPopover aria-label="Filter rows" className="w-72 p-1" dialogClassName="gap-0.5">
+              <DropdownPopover aria-label={t("Filter")} className="w-72 p-1" dialogClassName="gap-0.5">
                 <GridFilters columns={filterColumns} options={filterOptions} filters={filters} onChange={(next) => { setFilters(next); resetScroll(); }} />
               </DropdownPopover>
             </Dropdown>
             <Dropdown>
               <GridMenuTrigger label="Columns" icon={RiLayoutColumnLine} />
-              <DropdownPopover aria-label="Visible columns" className="p-1" dialogClassName="gap-0.5">
-                <DropdownGroup label="Visible columns">
+              <DropdownPopover aria-label={t("Visible columns")} className="p-1" dialogClassName="gap-0.5">
+                <DropdownGroup label={t("Visible columns")}>
                   {columns.map((column) => <Checkbox key={column.key} isSelected={!hidden.has(column.key)} isDisabled={!hidden.has(column.key) && visibleColumns.length === 1} className="rounded-lg px-2 py-1.5 hover:bg-background-secondary-hover" onChange={(selected) => {
                     setHidden((previous) => { const next = new Set(previous); if (selected) next.delete(column.key); else next.add(column.key); return next; }); setEditing(null);
                   }}>{column.header}</Checkbox>)}
@@ -500,13 +510,13 @@ export function DataGrid<T extends object>({
             </Dropdown>
             <Dropdown>
               <GridMenuTrigger label="Row density" icon={RiLayoutRowLine} />
-              <DropdownPopover aria-label="Row density" className="w-48 p-1" dialogClassName="gap-0.5">
-                <DropdownGroup>{[false, true].map((dense) => <DropdownItem key={String(dense)} className={compactMenuItem} selected={compact === dense} onSelect={() => { setCompact(dense); resetScroll(); }}><span className="flex-1">{dense ? "Compact" : "Comfortable"}</span>{compact === dense && <RiCheckLine className="size-4" aria-hidden />}</DropdownItem>)}</DropdownGroup>
+              <DropdownPopover aria-label={t("Row density")} className="w-48 p-1" dialogClassName="gap-0.5">
+                <DropdownGroup>{[false, true].map((dense) => <DropdownItem key={String(dense)} className={compactMenuItem} selected={compact === dense} onSelect={() => { setCompact(dense); resetScroll(); }}><span className="flex-1">{dense ? t("Compact") : t("Comfortable")}</span>{compact === dense && <RiCheckLine className="size-4" aria-hidden />}</DropdownItem>)}</DropdownGroup>
               </DropdownPopover>
             </Dropdown>
-            <TooltipTrigger><Focusable><Button variant="secondary" size="small" iconOnly leadingIcon={RiDownload2Line} aria-label="Export" disabled={!rows.length} onClick={exportCsv} /></Focusable><Tooltip>Export</Tooltip></TooltipTrigger>
+            <TooltipTrigger><Focusable><Button variant="secondary" size="small" iconOnly leadingIcon={RiDownload2Line} aria-label={t("Export")} disabled={!rows.length} onClick={exportCsv} /></Focusable><Tooltip>{t("Export")}</Tooltip></TooltipTrigger>
           </div>
-          <Input aria-label={`Search ${label}`} placeholder="Search" leadingIcon={RiSearchLine} value={query} onChange={(value) => { setQuery(value); resetScroll(); }} className="order-2 ms-auto w-40 min-w-24 flex-1 sm:order-3 sm:w-56 sm:flex-none" fieldClassName="rounded-full bg-background-secondary-default ring-0" />
+          <Input aria-label={`${label} ${t("Search")}`} placeholder={t("Search")} leadingIcon={RiSearchLine} value={query} onChange={(value) => { setQuery(value); resetScroll(); }} className="order-2 ms-auto w-40 min-w-24 flex-1 sm:order-3 sm:w-56 sm:flex-none" fieldClassName="rounded-full bg-background-secondary-default ring-0" />
         </GridToolbarContent>}
         </AnimatePresence>
       </div>
@@ -584,13 +594,13 @@ export function DataGrid<T extends object>({
           {visibleColumns.map((column, c) => {
             const summary = summaries[column.key];
             return <div key={column.key} className={cx(cellClass(c), "gap-2 text-body-regular text-text-tertiary", column.summary && "justify-end text-end tabular-nums")} style={stickyStyle(c)}>
-              {column.summary ? <><span>{column.summary === "average" ? "Avg" : column.summary === "sum" ? "Sum" : "Count"}</span><span className="text-body-medium text-text-primary">{summary === null ? "—" : column.formatSummary ? column.formatSummary(summary) : summary.toLocaleString(undefined, { maximumFractionDigits: 1 })}</span></> : null}
+              {column.summary ? <><span>{t(column.summary === "average" ? "Avg" : column.summary === "sum" ? "Sum" : "Count")}</span><span className="text-body-medium text-text-primary">{summary === null ? "—" : column.formatSummary ? column.formatSummary(summary) : summary.toLocaleString(undefined, { maximumFractionDigits: 1 })}</span></> : null}
             </div>;
           })}
         </div>
       </div>
       <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-border-table px-4 py-2 text-body-regular text-text-tertiary">
-        <div className="flex flex-wrap items-center gap-4"><span dir="ltr" className="min-w-8 text-body-medium text-text-primary">{selectionAddress}</span><span>Count <span className="ms-1 text-text-primary">{selectionStats.count.toLocaleString()}</span></span>{selectionStats.sum !== null && <><span>Sum <span className="ms-1 text-text-primary">{selectionStats.sum.toLocaleString(undefined, { maximumFractionDigits: 1 })}</span></span><span>Avg <span className="ms-1 text-text-primary">{selectionStats.average?.toLocaleString(undefined, { maximumFractionDigits: 1 })}</span></span></>}{!onDataChange && <span>Read-only</span>}</div>
+        <div className="flex flex-wrap items-center gap-4"><span dir="ltr" className="min-w-8 text-body-medium text-text-primary">{selectionAddress}</span><span>{t("Count")} <span className="ms-1 text-text-primary">{selectionStats.count.toLocaleString()}</span></span>{selectionStats.sum !== null && <><span>{t("Sum")} <span className="ms-1 text-text-primary">{selectionStats.sum.toLocaleString(undefined, { maximumFractionDigits: 1 })}</span></span><span>{t("Avg")} <span className="ms-1 text-text-primary">{selectionStats.average?.toLocaleString(undefined, { maximumFractionDigits: 1 })}</span></span></>}{!onDataChange && <span>{t("Read-only")}</span>}</div>
         <span role="status" aria-live="polite" className="sr-only">{message}</span>
       </div>
       {errorMessage && <p role="alert" className="border-t border-border-table px-4 py-2 text-body-2-regular text-text-error-primary">{errorMessage}</p>}

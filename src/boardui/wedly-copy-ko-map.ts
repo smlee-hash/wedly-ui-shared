@@ -146,12 +146,13 @@ export const BOARDUI_KO_EXACT: Readonly<Record<string, string>> = {
 };
 
 const DYNAMIC_RULES: ReadonlyArray<[RegExp, (...args: string[]) => string]> = [
-  [/^(\d+)\s+days?\s+selected$/i, (_m, n) => `${n}일 선택됨`],
-  [/^(\d+)\s+rows?\s+selected$/i, (_m, n) => `${n}줄 선택됨`],
-  [/^(\d+)\s+items?\s+selected$/i, (_m, n) => `${n}개 선택됨`],
-  [/^(\d+)\s+selected$/i, (_m, n) => `${n}건 선택됨`],
-  [/^(\d+)\s+customers?$/i, (_m, n) => `${n}개 업체`],
-  [/^(\d+)\s+results?$/i, (_m, n) => `${n}건`],
+  [/^([\d,]+)\s+days?\s+selected$/i, (_m, n) => `${n}일 선택됨`],
+  [/^([\d,]+)\s+rows?\s+selected$/i, (_m, n) => `${n}줄 선택됨`],
+  [/^([\d,]+)\s+rows?$/i, (_m, n) => `${n}줄`],
+  [/^([\d,]+)\s+items?\s+selected$/i, (_m, n) => `${n}개 선택됨`],
+  [/^([\d,]+)\s+selected$/i, (_m, n) => `${n}건 선택됨`],
+  [/^([\d,]+)\s+customers?$/i, (_m, n) => `${n}개 업체`],
+  [/^([\d,]+)\s+results?$/i, (_m, n) => `${n}건`],
   [/^Page\s+(\d+)\s+of\s+(\d+)$/i, (_m, cur, tot) => `${cur} / ${tot}쪽`],
   [/^Showing\s+(\d+)\s*[-–]\s*(\d+)\s+of\s+(\d+)$/i, (_m, a, b, c) => `전체 ${c}건 중 ${a}~${b}`],
   [/^(\d+)\s+of\s+(\d+)\s+completed$/i, (_m, a, b) => `${b}단계 중 ${a}단계 완료`],

@@ -43,6 +43,7 @@ describe("NO.1100 BoardUI 무료 공용 패키지 한국어화 · 배럴 · expo
     expect(translateBoardUiToKo("Undo edit")).toBe("수정 되돌리기");
     expect(translateBoardUiToKo("7 days selected")).toBe("7일 선택됨");
     expect(translateBoardUiToKo("3 rows selected")).toBe("3줄 선택됨");
+    expect(translateBoardUiToKo("1,234 rows")).toBe("1,234줄");
     expect(translateBoardUiToKo("Page 2 of 5")).toBe("2 / 5쪽");
 
     // Object.prototype key safety
@@ -102,14 +103,28 @@ describe("NO.1100 BoardUI 무료 공용 패키지 한국어화 · 배럴 · expo
     let checked = 0;
     for (const file of boarduiFiles) {
       const content = readFileSync(file, "utf8");
-      for (const m of content.matchAll(/from\s+["'](@wedly\/ui-shared\/[^"']+)["']/g)) {
+      for (const m of content.matchAll(/import\s+(?:type\s+)?\{([^}]+)\}\s+from\s+["'](@wedly\/ui-shared\/[^"']+)["']/g)) {
         checked += 1;
-        const spec = m[1];
+        const namesRaw = m[1];
+        const spec = m[2];
         const subpath = `./${spec.slice("@wedly/ui-shared/".length)}`;
         const resolvedRel = resolvePackageExport(pkg.exports, subpath);
         expect(typeof resolvedRel, `Missing package.json export for ${spec} (from ${file})`).toBe("string");
         const fullTarget = path.resolve(repoRoot, resolvedRel!);
         expect(existsSync(fullTarget), `Resolved export target does not exist: ${resolvedRel} for ${spec}`).toBe(true);
+
+        const targetContent = readFileSync(fullTarget, "utf8");
+        const names = namesRaw
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((s) => s.replace(/^type\s+/, "").split(/\s+as\s+/)[0].trim());
+        for (const name of names) {
+          const exported = new RegExp(
+            `export\\s+(?:declare\\s+)?(?:async\\s+)?(?:function|const|let|class|interface|type|enum)\\s+${name}\\b|export\\s*\\{[^}]*\\b(?:as\\s+)?${name}\\b`,
+          ).test(targetContent);
+          expect(exported, `Named import "${name}" is not exported by ${resolvedRel} (imported from ${file})`).toBe(true);
+        }
       }
     }
     expect(checked).toBeGreaterThan(100);
@@ -131,11 +146,15 @@ describe("NO.1100 BoardUI 무료 공용 패키지 한국어화 · 배럴 · expo
     expect(() => statSync(path.join(repoRoot, "app/api/chat/route.ts"))).toThrow();
   });
 
-  it("DataGrid 클립보드 복원(선행 ' 제거)과 null/빈값 입력 방어가 안전하게 동작한다 (2차 보강)", () => {
-    const serialized = serializeGridRows([["=SUM(A1:A2)", "+82-10-0000-0000", "가람정밀"]], "\t");
-    expect(serialized).toContain("'=SUM(A1:A2)");
-    const parsed = parseGridClipboard(serialized);
-    expect(parsed).toEqual([["=SUM(A1:A2)", "+82-10-0000-0000", "가람정밀"]]);
+  it("DataGrid 클립보드 TSV 원문 보존 · CSV 엑셀 수식 방어 · null 입력 방어가 안전하게 동작한다 (2차 보강)", () => {
+    // 내부 TSV 복사-붙여넣기는 선행 아포스트로피 원문까지 100% 보존한다.
+    const tsv = serializeGridRows([["'- 비고", "=SUM(A1:A2)", "가람정밀"]], "\t");
+    expect(parseGridClipboard(tsv)).toEqual([["'- 비고", "=SUM(A1:A2)", "가람정밀"]]);
+
+    // CSV 내보내기는 엑셀 수식 실행 방지를 위해 선행 '를 붙인다.
+    const csv = serializeGridRows([["=SUM(A1:A2)", "+82-10-0000-0000", "가람정밀"]], ",");
+    expect(csv).toContain("'=SUM(A1:A2)");
+    expect(csv).toContain("'+82-10-0000-0000");
 
     expect(parseGridValue(null, { type: "text" })).toBe("");
     expect(parseGridValue(undefined, { type: "text" })).toBe("");

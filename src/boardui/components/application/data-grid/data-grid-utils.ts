@@ -40,13 +40,12 @@ export function applyGridEdits<T>(data: readonly T[], getRowId: (row: T) => stri
 }
 
 /** Round-trips quotes, tabs, and newlines copied from a spreadsheet. */
-export function parseGridClipboard(text: string | null | undefined, stripSpreadsheetFormulaQuote = true): string[][] {
+export function parseGridClipboard(text: string | null | undefined, stripSpreadsheetFormulaQuote = false): string[][] {
   const safeText = text === null || text === undefined ? "" : String(text);
   const rows: string[][] = [[]];
   let field = "", quoted = false;
   const source = safeText.replace(/\r\n?/g, "\n");
   const pushField = (raw: string) => {
-    // serializeGridRows가 엑셀 수식 방지를 위해 붙인 선행 '를 붙여넣기 시 안전하게 복원한다.
     const clean = stripSpreadsheetFormulaQuote && /^'[\s]*[=+@-]/.test(raw) ? raw.slice(1) : raw;
     rows[rows.length - 1].push(clean);
   };
@@ -66,11 +65,15 @@ export function parseGridClipboard(text: string | null | undefined, stripSpreads
   return rows;
 }
 
-export function serializeGridRows(rows: readonly (readonly unknown[])[], separator = ","): string {
+export function serializeGridRows(
+  rows: readonly (readonly unknown[])[],
+  separator = ",",
+  escapeSpreadsheetFormulas = separator === ",",
+): string {
   return rows.map((row) => row.map((value) => {
     let text = String(value ?? "");
-    // Keep text values literal when opened by spreadsheet applications.
-    if (typeof value === "string" && /^[\s]*[=+@-]/.test(text)) text = `'${text}`;
+    // CSV 내보내기 시 엑셀 수식 실행을 방지하고, 내부 TSV 복사-붙여넣기는 원문을 그대로 보존한다.
+    if (escapeSpreadsheetFormulas && typeof value === "string" && /^[\s]*[=+@-]/.test(text)) text = `'${text}`;
     return text.includes(separator) || /["\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   }).join(separator)).join("\r\n");
 }
