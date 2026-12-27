@@ -4520,6 +4520,7 @@ export default function UnifiedDetailView({
               sourceBadge={unifiedCfg.sourceBadge ?? DEFAULT_UNIFIED_SOURCE_BADGE}
               foreignWriteHint={unifiedCfg.foreignWriteHint}
               itemFooter={unifiedCfg.itemFooter}
+              collapsibleComposer={unifiedCfg.collapsibleComposer}
               draftId={entryId}
             />
           </div>

@@ -92,6 +92,8 @@ export type UnifiedHistoryTabProps = {
   foreignWriteHint?: (filterDomain: string, composeDomain: string) => ReactNode;
   /** 기록 본문 아래에 앱이 붙이는 줄(예: ERP 의 통화 정보·녹음 재생). 원래 기록 id 는 item.originalId 다. 없으면 안 그린다. */
   itemFooter?: (item: MergedHistoryItem) => ReactNode;
+  /** 아래 작성칸을 접고 펼 수 있게 한다(HistoryPanel 의 collapsibleComposer 그대로). 없으면 늘 펼쳐져 있다. */
+  collapsibleComposer?: boolean;
 };
 
 /** 분야 점 색 — 분야가 정한 자리(dotIndex)가 있으면 그 색, 없으면 sources 순서대로 돌려 쓴다. */
@@ -170,6 +172,7 @@ export function UnifiedHistoryTab({
   onSent,
   foreignWriteHint,
   itemFooter,
+  collapsibleComposer,
 }: UnifiedHistoryTabProps) {
   // 앱이 확인·안내 창을 안 주면 탭 안 WEDLY 창을 쓴다 — 브라우저 기본 창은 제목이 없다. 앱 창이 있으면 그것만 부른다.
   const tabDialog = useHistoryTabDialog();
@@ -609,6 +612,7 @@ export function UnifiedHistoryTab({
           composerExtra={shownComposerExtra}
           composerActions={shownComposerActions}
           listMinHeight={HISTORY_LIST_MIN_HEIGHT}
+          collapsibleComposer={collapsibleComposer}
           hideCategories
           // 단추를 눌러도 패널을 다시 만들지 않는다 — 치던 글·스크롤이 남게 목록만 씨앗으로 바꾼다.
           seedComments={seedComments}
