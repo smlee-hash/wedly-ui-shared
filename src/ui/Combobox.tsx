@@ -105,7 +105,7 @@ export function Combobox({
               setQuery(valueRef.current);
             }
           }}
-          className="h-9 w-full rounded-lg border border-wedly-bd bg-[var(--color-background-primary-default,#ffffff)] pl-3 pr-8 text-wedly-sub text-wedly-t1 placeholder:text-wedly-muted focus:border-transparent focus:outline-none focus:ring-2 focus:ring-wedly-accent"
+          className="h-9 w-full rounded-lg border border-wedly-bd bg-[var(--color-background-primary-default,white)] pl-3 pr-8 text-wedly-sub text-wedly-t1 placeholder:text-wedly-muted focus:border-transparent focus:outline-none focus:ring-2 focus:ring-wedly-accent"
         />
         <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-wedly-muted" aria-hidden="true" />
       </div>
@@ -121,7 +121,7 @@ export function Combobox({
             maxHeight: Math.min(pos.maxHeight, 208),
             ...(pos.placement === "down" ? { top: pos.top } : { bottom: pos.bottom }),
           }}
-          className="z-[100] overflow-y-auto rounded-lg border border-wedly-bd bg-[var(--color-background-primary-default,#ffffff)] py-1 shadow-lg"
+          className="z-[100] overflow-y-auto rounded-lg border border-wedly-bd bg-[var(--color-background-primary-default,white)] py-1 shadow-lg"
         >
           {filtered.length === 0 && <li className="px-3 py-2 text-wedly-hint text-wedly-muted">일치하는 항목이 없습니다</li>}
           {filtered.map((opt, i) => (

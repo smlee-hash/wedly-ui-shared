@@ -45,7 +45,7 @@ export function TimeField({
           if (e.target.value) onChange(e.target.value);
         }}
         onBlur={(e) => onChange(e.target.value)}
-        className="h-9 rounded-lg border border-wedly-bd bg-[var(--color-background-primary-default,#ffffff)] px-3 text-wedly-sub tabular-nums text-wedly-t1 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-wedly-accent"
+        className="h-9 rounded-lg border border-wedly-bd bg-[var(--color-background-primary-default,white)] px-3 text-wedly-sub tabular-nums text-wedly-t1 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-wedly-accent"
       />
     </div>
   );

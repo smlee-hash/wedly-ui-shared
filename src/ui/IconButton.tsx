@@ -22,7 +22,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
         "inline-flex shrink-0 items-center justify-center rounded-full text-wedly-t2 transition-colors hover:bg-wedly-bg-gray hover:text-wedly-t1 disabled:cursor-not-allowed disabled:opacity-40",
         size === "sm" ? "h-8 w-8" : "h-9 w-9",
         variant === "outline" &&
-          "border border-wedly-bd bg-[var(--color-background-primary-default,#ffffff)] shadow-[0_1px_2px_rgba(0,0,0,0.04)]",
+          "border border-wedly-bd bg-[var(--color-background-primary-default,white)] shadow-[0_1px_2px_rgba(0,0,0,0.04)]",
         className,
       )}
       {...props}
