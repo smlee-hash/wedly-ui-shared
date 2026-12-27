@@ -75,7 +75,7 @@ import {
   RiUserSettingsLine,
   RiVideoLine,
 } from "@remixicon/react";
-import { cn } from "./cn";
+import { cn } from "../ui/cn";
 
 export type RemixIconComponent = ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
 
