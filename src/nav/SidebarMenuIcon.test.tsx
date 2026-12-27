@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-const FILE = path.join(process.cwd(), "src/ui/SidebarMenuIcon.tsx");
+const FILE = path.join(process.cwd(), "src/nav/SidebarMenuIcon.tsx");
 const SRC = fs.readFileSync(FILE, "utf8");
 
 describe("SidebarMenuIcon — ERP·하이브 메뉴 및 이모지 BoardUI Remix Icon 매핑 정적 검증", () => {

@@ -22,8 +22,8 @@
       "default": "./src/ui/index.ts"
     },
     "./ui/SidebarMenuIcon": {
-      "types": "./src/ui/SidebarMenuIcon.tsx",
-      "default": "./src/ui/SidebarMenuIcon.tsx"
+      "types": "./src/nav/SidebarMenuIcon.tsx",
+      "default": "./src/nav/SidebarMenuIcon.tsx"
     },
     "./ui/cn": {
       "types": "./src/ui/cn.ts",
