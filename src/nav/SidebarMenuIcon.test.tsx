@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-const FILE = path.join(process.cwd(), "src/ui/SidebarMenuIcon.tsx");
+const FILE = path.join(process.cwd(), "src/nav/SidebarMenuIcon.tsx");
 const SRC = fs.readFileSync(FILE, "utf8");
 
 describe("SidebarMenuIcon — ERP·하이브 메뉴 및 이모지 BoardUI Remix Icon 매핑 정적 검증", () => {
@@ -34,5 +34,16 @@ describe("SidebarMenuIcon — ERP·하이브 메뉴 및 이모지 BoardUI Remix 
       expect(SRC, `emoji=${emoji} 누락`).toContain(`"${emoji}"`);
     }
     expect(SRC).toContain("return RiFileList2Line;");
+  });
+
+  it("모든 상대 import 경로가 실제 파일로 존재한다 (tailwind-merge 기반 ../ui/cn 유지)", () => {
+    expect(SRC).toContain('from "../ui/cn"');
+    const dir = path.dirname(FILE);
+    for (const match of SRC.matchAll(/from\s+["'](\.\.?\/[^"']+)["']/g)) {
+      const rel = match[1];
+      const base = path.resolve(dir, rel);
+      const exists = ["", ".ts", ".tsx", ".js", ".mjs"].some((ext) => fs.existsSync(base + ext));
+      expect(exists, `상대 import 대상 없음: ${rel}`).toBe(true);
+    }
   });
 });

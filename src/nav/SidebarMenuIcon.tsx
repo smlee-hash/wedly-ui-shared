@@ -75,7 +75,7 @@ import {
   RiUserSettingsLine,
   RiVideoLine,
 } from "@remixicon/react";
-import { cn } from "./cn";
+import { cn } from "../ui/cn";
 
 export type RemixIconComponent = ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
 
@@ -176,7 +176,7 @@ const BY_ID: Record<string, RemixIconComponent> = {
   "project-adspark": RiTeamLine,
   "project-matchesplan": RiSettings3Line,
 
-  // 하이브(wedly-hive-collab) SIDEBAR_MENU 19종
+  // 하이브(Hive) SIDEBAR_MENU 19종
   subsidy: RiHandCoinLine,
   cert: RiAwardLine,
   "study-cases": RiBook2Line,
