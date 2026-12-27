@@ -40,14 +40,9 @@ import { cx } from "@wedly/ui-shared/boardui/utils/cx";
  */
 export const STARTER_SITE_PREFIX = "/templates/chat-starter";
 
-// Re-exported so the catalogue ships with the shell; the starter's pages are
-// copied into the public repo by path and can only import what a registry
-// item carries.
-export {
-  CatalogTierFilter,
-  ComponentsCatalog,
-  type CatalogTier,
-} from "@wedly/ui-shared/boardui/components/application/app-shell/components-catalog";
+// Note: CatalogTierFilter / ComponentsCatalog live in ./components-catalog and
+// should be imported from there directly so consumers of AppShell / AgentChat
+// do not pull in TanStack Table v8-only docs/data-table demos during typecheck.
 
 /** "" in a deployed starter, the site prefix on boardui.com. */
 export function useStarterBase(): string {
