@@ -51,6 +51,7 @@ describe("앱 디자인 연결 검사", () => {
 
   it("루트 레이아웃에서 하나라도 빠지면 무엇을 넣을지 알려 준다", () => {
     expect(checkRootLayout(GOOD_LAYOUT)).toEqual([]);
+    expect(checkRootLayout(GOOD_LAYOUT.replace('data-wedly-design="wedly"', "data-wedly-design='wedly'"))).toEqual([]);
     const cases: [string, string, string][] = [
       [' data-wedly-design="wedly"', "", "표식이 없습니다"],
       ["<WedlyDesignProvider>", "<div>", "감싸개가 없습니다"],

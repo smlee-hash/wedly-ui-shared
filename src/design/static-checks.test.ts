@@ -177,6 +177,15 @@ describe("앱 빌드용 실행기", () => {
     expect(checkKitSources().ok).toBe(true);
   });
 
+  it("키트 원본 검사는 prune 으로 불러도 남은 위반을 통과로 말하지 않는다", () => {
+    const root = app({ "src/boardui/a.tsx": "export const A = () => <div />;" });
+    writeFileSync(path.join(root, "src/design-baseline.json"), JSON.stringify({ version: 1, files: {} }));
+    const overrides = { root, baselineFile: "src/design-baseline.json" };
+    expect(checkKitSources({ ...overrides, mode: "prune" }).ok).toBe(true);
+    writeFileSync(path.join(root, "src/boardui/a.tsx"), bad);
+    expect(() => checkKitSources({ ...overrides, mode: "prune" })).toThrow("화면 정적 검사 실패");
+  });
+
   it("prune 은 고친 파일을 빼기만 하고 새 위반을 넣지 않는다", () => {
     const root = app({ "src/a.tsx": bad, "src/b.tsx": bad });
     const options = { root, baselineFile: "baseline.json" };

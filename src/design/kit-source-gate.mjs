@@ -7,7 +7,7 @@
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { assertDesignGate, runDesignGate } from "./static-gate.mjs";
+import { assertDesignGate } from "./static-gate.mjs";
 
 const options = {
   root: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../.."),
@@ -18,10 +18,9 @@ const options = {
   replacements: {},
 };
 
-export const checkKitSources = () => assertDesignGate(options);
+export const checkKitSources = (overrides = {}) => assertDesignGate({ ...options, ...overrides });
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const mode = process.argv[2] ?? "check";
-  const result = mode === "check" ? checkKitSources() : runDesignGate({ ...options, mode });
+  const result = checkKitSources({ mode: process.argv[2] ?? "check" });
   process.stdout.write(`키트 원본 검사 통과 — ${result.checked}개 파일, 동결 ${result.frozen}개\n`);
 }

@@ -314,7 +314,7 @@ export function inspectDesignSource(source, options = {}) {
       const opening = openingOf(node);
       const tag = tagText(opening);
       if (tag === "Toaster") report("extra-toaster", opening, "<Toaster>", "이 줄을 지우고 toast() 만 부릅니다(@wedly/ui-shared/design/toast).");
-      if (tag === "select") report("native-select", opening, "<select>", "CustomSelect 또는 고정 입구의 select 역할");
+      if (tag === "select") report("native-select", opening, "<select>", "고정 입구의 select 역할(@wedly/ui-shared/design/select)");
       if (tag === "button" || tag === "Button" || tag === "IconButton") {
         const spreads = opening.attributes.properties.some((attribute) => ts.isJsxSpreadAttribute(attribute));
         const children = ts.isJsxElement(node) ? node.children : [];

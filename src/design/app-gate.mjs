@@ -5,7 +5,7 @@
  *   하나라도 빠지면 새 화면이 조용히 키트 원래 색이나 기본 글꼴로 나온다.
  * - 알리는 것(warnings): 공용 꾸러미 핀이 최신 원장보다 낡은 경우. 빌드는 막지 않는다.
  *
- * 키트 이름은 원장 자료에만 있고 이 코드에는 없다.
+ * 부품과 키트의 짝은 원장 자료에만 있다. 여기 적힌 키트 폴더 이름은 앱에 남은 옛 스타일 복사본을 찾는 데만 쓴다.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -45,7 +45,7 @@ export function checkRootLayout(rawSource, { file = "src/app/layout.tsx" } = {})
   const source = withoutCodeComments(rawSource);
   const errors = [];
   const html = /<html\b[^>]*>/s.exec(source)?.[0] ?? "";
-  if (!/\bdata-wedly-design=(?:"wedly"|\{\s*["']wedly["']\s*\})/.test(html)) {
+  if (!/\bdata-wedly-design=(?:["']wedly["']|\{\s*["']wedly["']\s*\})/.test(html)) {
     errors.push(`${file}: <html> 에 data-wedly-design="wedly" 표식이 없습니다. 모달·펼침 메뉴·알림이 WEDLY 색을 물려받지 못합니다.`);
   }
   if (!/<WedlyDesignProvider\b/.test(source)) {

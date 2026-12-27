@@ -174,7 +174,7 @@ function GridEditor<T>({ column, row, autoFocus = true, onCommit, onCancel }: {
           {(column.options ?? []).map((option) => <SelectItem key={option} id={option} className="text-body-regular">{option}</SelectItem>)}
         </Select>
       ) : (
-        <Input ref={input} aria-label={`Edit ${column.header}`} value={value} onChange={setValue} type={column.type === "number" ? "number" : "text"} onBlur={() => finish()} className="h-full" fieldClassName="h-full rounded-none bg-transparent px-1.5 ring-0" />
+        <Input ref={input} aria-label={`Edit ${column.header}`} value={value} onChange={setValue} type={column.type === "number" ? "number" : "text"} onBlur={() => finish()} className="h-full" fieldClassName="h-full rounded-none bg-transparent px-1.5 ring-0" inputClassName="[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" />
       )}
     </div>
   );
