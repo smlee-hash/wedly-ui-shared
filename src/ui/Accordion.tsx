@@ -33,7 +33,7 @@ export function Accordion({
               type="button"
               aria-expanded={isOpen}
               onClick={() => toggle(i)}
-              className="flex w-full items-center justify-between gap-2 text-left rounded-lg border border-wedly-bd bg-white px-4 py-2 text-wedly-sub font-semibold text-wedly-t1"
+              className="flex w-full items-center justify-between gap-2 text-left rounded-lg border border-wedly-bd bg-[var(--color-background-primary-default,#ffffff)] px-4 py-2 text-wedly-sub font-semibold text-wedly-t1"
             >
               <span className="min-w-0 break-keep">{item.title}</span>
               <ChevronDown className={cn("h-4 w-4 shrink-0 text-wedly-muted transition-transform", isOpen && "rotate-180")} aria-hidden="true" />

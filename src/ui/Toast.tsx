@@ -32,7 +32,7 @@ export function Toast({
   const Icon = TONE_ICON[tone];
   if (variant === "dark") {
     return (
-      <div role="status" className={cn("inline-flex items-center gap-2 rounded-xl bg-wedly-navy px-4 py-2 shadow-lg", className)}>
+      <div role="status" className={cn("inline-flex items-center gap-2 rounded-xl bg-[#171717] px-4 py-2 shadow-lg", className)}>
         <Icon className="h-4 w-4 text-white" aria-hidden="true" />
         <span className="text-wedly-sub text-white break-keep">{children}</span>
       </div>
@@ -42,7 +42,7 @@ export function Toast({
     <div
       role="status"
       className={cn(
-        "inline-flex items-center gap-2 rounded-xl border border-wedly-bd bg-white px-4 py-2 shadow-[0_1px_2px_rgba(10,34,68,0.05),0_6px_18px_rgba(10,34,68,0.08)]",
+        "inline-flex items-center gap-2 rounded-xl border border-wedly-bd bg-[var(--color-background-primary-default,#ffffff)] px-4 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.04)]",
         className,
       )}
     >

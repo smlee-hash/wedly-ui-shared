@@ -86,7 +86,7 @@ export function FileUploadField({
       {name ? (
         <div
           className={cn(
-            "flex items-center gap-2 rounded-xl border-2 border-dashed border-wedly-bd bg-white px-4 py-2",
+            "flex items-center gap-2 rounded-xl border-2 border-dashed border-wedly-bd bg-[var(--color-background-primary-default,#ffffff)] px-4 py-2",
             dragging && "border-wedly-accent bg-wedly-bg-blue/40",
           )}
           onDragOver={onDragOver}
