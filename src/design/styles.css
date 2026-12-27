@@ -1,0 +1,30 @@
+/*
+ * WEDLY 단일 스타일 입구(NO.1107)
+ *
+ * 앱의 globals.css 맨 위에 이 한 줄만 둔다. 키트 CSS 를 앱에 복사하지 않는다.
+ *     @import "@wedly/ui-shared/design/styles.css";
+ *
+ * 순서를 여기서 고정한다: 기본값(theme·base) → 다른 키트(design-kits) → 부품(components) → 화면 클래스(utilities).
+ *
+ * 새 키트를 더할 때
+ *   1. 원본 CSS 는 `src/sources/<키트>/styles/` 에 두고, 앱 전체(:root·html·body·이름 없는 태그)에 거는 규칙은 뺀다.
+ *   2. 변수 이름 앞에 `--<키트>-` 를 붙여 기준 키트·WEDLY 기준값과 겹치지 않게 한다.
+ *   3. 아래 「다른 키트」 자리에 `layer(design-kits.<키트>)` 를 붙여 한 줄로 가져온다.
+ * 빠뜨리면 ERP 의 디자인 원장 검사(scripts/design-system/design-ledger.mjs)가 어디를 고칠지 알려 준다.
+ */
+@layer theme, base, design-kits, components, utilities;
+
+@import "tailwindcss";
+
+/* 기준 키트 — 앱 전체의 크기·모서리·그림자·움직임 기준값을 준다. 하나만 둔다. */
+@import "../boardui/styles/theme.css";
+@import "../boardui/styles/typography.css";
+@import "../boardui/styles/globals.css";
+
+/* 다른 키트 — 여기에 한 줄씩 더한다. */
+
+/* WEDLY 톤앤매너(색·글꼴·한국어 글자폭)는 키트보다 뒤에 온다. */
+@import "./wedly-theme.css";
+
+/* 공용 부품이 쓰는 클래스를 앱 빌드가 빠짐없이 만들게 하는 스캔 등록 */
+@import "../styles.css";
