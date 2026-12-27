@@ -1,0 +1,116 @@
+import { pickDemoAnswer } from "@wedly/ui-shared/boardui/components/application/agent-chat/demo-answers";
+
+export interface AgentMessagePart {
+  type: "text";
+  text: string;
+}
+
+export interface UIMessage {
+  id: string;
+  role: "user" | "assistant" | "system";
+  parts: AgentMessagePart[];
+}
+
+export type UIMessageChunk =
+  | { type: "start" }
+  | { type: "start-step" }
+  | { type: "text-start"; id: string }
+  | { type: "text-delta"; id: string; delta: string }
+  | { type: "text-end"; id: string }
+  | { type: "finish-step" }
+  | { type: "finish" }
+  | { type: "abort" };
+
+export interface ChatTransport<TMessage extends UIMessage = UIMessage> {
+  sendMessages: (options: {
+    messages: TMessage[];
+    abortSignal?: AbortSignal;
+    body?: Record<string, unknown>;
+  }) => Promise<ReadableStream<UIMessageChunk>>;
+  reconnectToStream: (options?: Record<string, unknown>) => Promise<ReadableStream<UIMessageChunk> | null>;
+}
+
+/** A beat before the first word, so the thinking indicator reads as thinking. */
+const THINK_MS = 700;
+/** Per word. Slightly faster than a model, since there is nothing to wait for. */
+const WORD_MS = 28;
+
+const wait = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => {
+      clearTimeout(timer);
+      reject(new DOMException("Aborted", "AbortError"));
+    });
+  });
+
+function lastUserText(messages: UIMessage[]): string {
+  const last = [...messages].reverse().find((message) => message.role === "user");
+  return (
+    last?.parts
+      .filter((part): part is { type: "text"; text: string } => part.type === "text")
+      .map((part) => part.text)
+      .join("\n") ?? ""
+  );
+}
+
+/**
+ * Local scripted chat transport (UI/contract only; WEDLY never embeds direct paid AI API SDK keys).
+ */
+export class DemoTransport implements ChatTransport<UIMessage> {
+  async sendMessages({
+    messages,
+    abortSignal,
+  }: {
+    messages: UIMessage[];
+    abortSignal?: AbortSignal;
+  }): Promise<ReadableStream<UIMessageChunk>> {
+    const reply = pickDemoAnswer(lastUserText(messages));
+    const id = `demo-${Date.now()}`;
+    return new ReadableStream<UIMessageChunk>({
+      async start(controller) {
+        try {
+          controller.enqueue({ type: "start" });
+          controller.enqueue({ type: "start-step" });
+          await wait(THINK_MS, abortSignal);
+          controller.enqueue({ type: "text-start", id });
+          const words = reply.split(/(?<=\s)/);
+          for (const word of words) {
+            await wait(WORD_MS, abortSignal);
+            controller.enqueue({ type: "text-delta", id, delta: word });
+          }
+          controller.enqueue({ type: "text-end", id });
+          controller.enqueue({ type: "finish-step" });
+          controller.enqueue({ type: "finish" });
+        } catch {
+          controller.enqueue({ type: "abort" });
+        } finally {
+          controller.close();
+        }
+      },
+    });
+  }
+
+  async reconnectToStream(): Promise<ReadableStream<UIMessageChunk> | null> {
+    return null;
+  }
+}
+
+/**
+ * Holds both transports and answers per request: defaults to the local demo transport
+ * unless an approved WEDLY subscription runtime transport is explicitly provided.
+ */
+export class SwitchingTransport implements ChatTransport<UIMessage> {
+  constructor(
+    private readonly live: ChatTransport<UIMessage>,
+    private readonly canned: ChatTransport<UIMessage>,
+  ) {}
+
+  sendMessages: ChatTransport<UIMessage>["sendMessages"] = (options) => {
+    const demo = Boolean((options.body as { demo?: boolean } | undefined)?.demo);
+    return (demo ? this.canned : this.live).sendMessages(options);
+  };
+
+  reconnectToStream: ChatTransport<UIMessage>["reconnectToStream"] = (options) =>
+    this.live.reconnectToStream(options);
+}
