@@ -289,6 +289,26 @@ describe("작성칸 접기 — 앱이 켰을 때", () => {
     expect(top).toBe(300);
   });
 
+  it("조금 올려 보다가 접어서 맨 아래까지 다 보이게 되면, 다시 펼쳐도 마지막 기록을 따라간다", async () => {
+    await render({ collapsibleComposer: true });
+    await click(openButton()!);
+    let top = 0;
+    let height = 350;
+    Object.defineProperty(list(), "scrollHeight", { configurable: true, get: () => 900 });
+    Object.defineProperty(list(), "clientHeight", { configurable: true, get: () => height });
+    Object.defineProperty(list(), "scrollTop", { configurable: true, get: () => top, set: (v: number) => (top = v) });
+    top = 450; // 맨 아래(550)에서 100px 위 — 「올려 읽는 중」
+    await act(async () => {
+      list().dispatchEvent(new Event("scroll"));
+    });
+    height = 500; // 접으면 목록이 커져 끝(900 = 400 + 500)이 가까워진다 — 이때 브라우저는 scroll 을 알리지 않는다
+    await click(closeButton()!);
+    expect(top).toBe(450);
+    height = 350;
+    await click(openButton()!);
+    expect(top).toBe(900);
+  });
+
   it("보기 전용이거나 불러오지 못해 잠긴 때는 「기록 추가」를 보이지 않는다", async () => {
     await render({ collapsibleComposer: true, readOnly: true, readOnlyNotice: "보기만 됩니다" });
     expect(openButton()).toBeNull();
@@ -322,10 +342,50 @@ describe("같은 파일의 남은 결함", () => {
     expect(created).toEqual(["두 번 누름", "다음 글"]);
   });
 
+  it("저장이 실패해도 잠금이 풀려, 남은 글을 다시 등록할 수 있다", async () => {
+    let submit: (() => Promise<boolean>) | null = null;
+    const create = adapter.create;
+    let failOnce = true;
+    adapter = {
+      ...adapter,
+      create: async (...args) => {
+        if (failOnce) {
+          failOnce = false;
+          throw new Error("끊김");
+        }
+        return create(...args);
+      },
+    };
+    await render({
+      composerActions: (api) => {
+        submit = api.submit;
+        return <span>앱 단추</span>;
+      },
+    });
+    await typeInto(textarea(), "처음엔 실패할 글");
+    let first = true;
+    await act(async () => {
+      first = await submit!();
+    });
+    expect(first).toBe(false);
+    expect(created).toEqual([]);
+    expect(textarea().value).toBe("처음엔 실패할 글");
+    let second = false;
+    await act(async () => {
+      second = await submit!();
+    });
+    expect(second).toBe(true);
+    expect(created).toEqual(["처음엔 실패할 글"]);
+  });
+
   it("앱 단추가 아무것도 그리지 않으면 빈 자리를 남기지 않는다", async () => {
     await render({ composerActions: () => null });
     const slot = container.querySelector("[data-history-composer-actions]") as HTMLElement;
     expect(slot.classList.contains("empty:hidden")).toBe(true);
+    // 이 클래스는 안이 정말 비어 있을 때만 듣는다 — 빈 글자·주석 한 칸이라도 있으면 자리가 남는다.
+    expect(slot.matches(":empty")).toBe(true);
+    await render({ composerActions: () => <span>앱 단추</span> });
+    expect(slot.matches(":empty")).toBe(false);
   });
 
   it("고칠 수 있는 다른 앱 글의 딱지에는 「읽기 전용」이라고 적지 않는다", async () => {

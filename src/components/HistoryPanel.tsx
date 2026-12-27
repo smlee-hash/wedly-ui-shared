@@ -1078,6 +1078,9 @@ export function HistoryPanel({
         el.scrollTop = el.scrollHeight;
       }
       stuckRef.current = true;
+    } else if (!outer) {
+      // 작성칸을 접어 목록이 커지면 자리를 옮기지 않아도 맨 아래가 보일 수 있다 — 이때는 scroll 이 오지 않으므로 여기서 다시 잰다.
+      stuckRef.current = isNearBottom(el);
     }
     forceScrollRef.current = false;
     if (!outer) return;
