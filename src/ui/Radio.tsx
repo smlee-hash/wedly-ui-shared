@@ -38,7 +38,7 @@ export function RadioGroup({
               variant === "tile" &&
                 (selected
                   ? "rounded-xl border-2 border-wedly-accent bg-wedly-bg-blue/50 px-3 py-2 text-wedly-sub font-medium text-wedly-t1"
-                  : "rounded-xl border border-wedly-bd bg-white px-3 py-2 text-wedly-sub text-wedly-t2"),
+                  : "rounded-xl border border-wedly-bd bg-[var(--color-background-primary-default,#ffffff)] px-3 py-2 text-wedly-sub text-wedly-t2"),
               opt.disabled && "cursor-not-allowed opacity-50",
             )}
           >

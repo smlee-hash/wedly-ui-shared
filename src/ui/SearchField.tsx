@@ -39,7 +39,7 @@ export function SearchField({
           value={value}
           placeholder={placeholder}
           onChange={(e) => onChange(e.target.value)}
-          className="h-9 w-full rounded-lg border border-wedly-bd bg-white pl-9 pr-8 text-wedly-sub text-wedly-t1 placeholder:text-wedly-muted focus:border-transparent focus:outline-none focus:ring-2 focus:ring-wedly-accent [&::-webkit-search-cancel-button]:hidden"
+          className="h-9 w-full rounded-lg border border-wedly-bd bg-[var(--color-background-primary-default,#ffffff)] pl-9 pr-8 text-wedly-sub text-wedly-t1 placeholder:text-wedly-muted focus:border-transparent focus:outline-none focus:ring-2 focus:ring-wedly-accent [&::-webkit-search-cancel-button]:hidden"
         />
         {value && (
           <button

@@ -46,7 +46,7 @@ export function MiniCalendar({
     setMonth(next.getMonth());
   };
   return (
-    <div className={cn("w-64 rounded-xl border border-wedly-bd bg-white p-3 shadow-sm", className)}>
+    <div className={cn("w-64 rounded-xl border border-wedly-bd bg-[var(--color-background-primary-default,#ffffff)] p-3 shadow-sm", className)}>
       <div className="flex items-center justify-between px-1">
         <button type="button" aria-label="이전 달" onClick={() => move(-1)} className="rounded-md p-1 text-wedly-t2 hover:bg-wedly-bg-gray">
           <ChevronLeft className="h-4 w-4" aria-hidden="true" />

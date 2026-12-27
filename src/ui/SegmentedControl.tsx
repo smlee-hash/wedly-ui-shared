@@ -32,7 +32,7 @@ export function SegmentedControl({
             className={cn(
               "rounded-full px-4 py-1 text-wedly-sub transition-[color,background-color,border-color,outline-color,opacity,filter]",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-2 focus-visible:transition-none focus-visible:relative focus-visible:z-10",
-              on ? "bg-white font-semibold text-wedly-t1 shadow-sm" : "text-wedly-t2 hover:text-wedly-t1",
+              on ? "bg-[var(--color-background-primary-default,#ffffff)] font-semibold text-wedly-t1 shadow-sm" : "text-wedly-t2 hover:text-wedly-t1",
             )}
           >
             {opt.label}

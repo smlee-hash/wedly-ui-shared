@@ -41,7 +41,7 @@ export function NumberInput({
           {label}
         </label>
       )}
-      <div className="inline-flex w-fit items-stretch overflow-hidden rounded-lg border border-wedly-bd bg-white focus-within:ring-2 focus-within:ring-wedly-accent">
+      <div className="inline-flex w-fit items-stretch overflow-hidden rounded-lg border border-wedly-bd bg-[var(--color-background-primary-default,#ffffff)] focus-within:ring-2 focus-within:ring-wedly-accent">
         <button type="button" aria-label="줄이기" onClick={() => onChange(clamp(value - step))} disabled={value <= min} className={btn}>
           <Minus className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -66,7 +66,7 @@ export function NumberInput({
             if (draft !== null) onChange(clamp(Number(draft === "" ? NaN : draft)));
             setDraft(null);
           }}
-          className="w-20 border-x border-wedly-bd bg-white text-center text-wedly-sub tabular-nums text-wedly-t1 focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+          className="w-20 border-x border-wedly-bd bg-[var(--color-background-primary-default,#ffffff)] text-center text-wedly-sub tabular-nums text-wedly-t1 focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
         />
         <button type="button" aria-label="늘리기" onClick={() => onChange(clamp(value + step))} disabled={value >= max} className={btn}>
           <Plus className="h-4 w-4" aria-hidden="true" />

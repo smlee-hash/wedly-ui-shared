@@ -82,7 +82,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
         {...props}
         onChange={handleChange}
         className={cn(
-          "rounded-lg border border-wedly-bd bg-white px-3 py-2 text-wedly-sub text-wedly-t1",
+          "rounded-lg border border-wedly-bd bg-[var(--color-background-primary-default,#ffffff)] px-3 py-2 text-wedly-sub text-wedly-t1",
           "placeholder:text-wedly-muted",
           "focus:outline-none focus:ring-2 focus:ring-wedly-accent focus:border-transparent",
           "disabled:opacity-50 disabled:cursor-not-allowed",

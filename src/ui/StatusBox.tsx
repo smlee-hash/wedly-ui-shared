@@ -37,7 +37,7 @@ export function StatusBox({
     <div
       role={tone === "error" ? "alert" : "status"}
       className={cn(
-        "flex items-start gap-3 rounded-xl border border-wedly-bd bg-white p-4 shadow-[0_1px_2px_rgba(10,34,68,0.05),0_6px_18px_rgba(10,34,68,0.08)]",
+        "flex items-start gap-3 rounded-xl border border-wedly-bd bg-[var(--color-background-primary-default,#ffffff)] p-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)]",
         className
       )}
     >
