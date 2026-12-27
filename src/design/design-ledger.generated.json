@@ -1,0 +1,665 @@
+{
+  "note": "자동 생성 — 고치지 마세요. 디자인 원장(wedly-erp src/lib/design-system/design-ledger.json)에서 npm run design:entries 로 만듭니다.",
+  "revision": "dbd0b314da9c",
+  "schemaVersion": 1,
+  "entry": "@wedly/ui-shared/design",
+  "style": "@wedly/ui-shared/design/styles.css",
+  "kits": [
+    {
+      "id": "boardui",
+      "source": "@wedly/ui-shared/boardui"
+    }
+  ],
+  "runtimeDependencies": [
+    "@internationalized/date",
+    "@remixicon/react",
+    "@tanstack/react-table",
+    "motion",
+    "react-aria-components",
+    "recharts"
+  ],
+  "items": [
+    {
+      "role": "template-copy",
+      "title": "템플릿 문구 묶음",
+      "entry": "@wedly/ui-shared/design/template-copy",
+      "kit": "boardui"
+    },
+    {
+      "role": "direction",
+      "title": "글 방향 설정",
+      "entry": "@wedly/ui-shared/design/direction",
+      "kit": "boardui"
+    },
+    {
+      "role": "scroll-direction",
+      "title": "방향별 스크롤",
+      "entry": "@wedly/ui-shared/design/scroll-direction",
+      "kit": "boardui"
+    },
+    {
+      "role": "directional-icon",
+      "title": "방향 아이콘",
+      "entry": "@wedly/ui-shared/design/directional-icon",
+      "kit": "boardui"
+    },
+    {
+      "role": "cx",
+      "title": "클래스 합치기 도구",
+      "entry": "@wedly/ui-shared/design/cx",
+      "kit": "boardui"
+    },
+    {
+      "role": "use-dismiss-on-outside-press",
+      "title": "바깥 누르면 닫기",
+      "entry": "@wedly/ui-shared/design/use-dismiss-on-outside-press",
+      "kit": "boardui"
+    },
+    {
+      "role": "scroll-fade",
+      "title": "스크롤 끝 흐림",
+      "entry": "@wedly/ui-shared/design/scroll-fade",
+      "kit": "boardui"
+    },
+    {
+      "role": "use-count-up",
+      "title": "숫자 올라가기",
+      "entry": "@wedly/ui-shared/design/use-count-up",
+      "kit": "boardui"
+    },
+    {
+      "role": "chevrons",
+      "title": "화살표 아이콘",
+      "entry": "@wedly/ui-shared/design/chevrons",
+      "kit": "boardui"
+    },
+    {
+      "role": "logo",
+      "title": "로고 자리",
+      "entry": "@wedly/ui-shared/design/logo",
+      "kit": "boardui"
+    },
+    {
+      "role": "modal",
+      "title": "모달 창",
+      "entry": "@wedly/ui-shared/design/modal",
+      "kit": "boardui",
+      "replaces": [
+        "Modal"
+      ]
+    },
+    {
+      "role": "drawer",
+      "title": "옆에서 나오는 판",
+      "entry": "@wedly/ui-shared/design/drawer",
+      "kit": "boardui",
+      "replaces": [
+        "SidePanel"
+      ]
+    },
+    {
+      "role": "popover",
+      "title": "떠 있는 작은 창",
+      "entry": "@wedly/ui-shared/design/popover",
+      "kit": "boardui",
+      "replaces": [
+        "Popover"
+      ]
+    },
+    {
+      "role": "combobox",
+      "title": "찾아서 고르기(여러 개)",
+      "entry": "@wedly/ui-shared/design/combobox",
+      "kit": "boardui",
+      "replaces": [
+        "Combobox",
+        "CustomMultiSelect"
+      ]
+    },
+    {
+      "role": "toast",
+      "title": "알림 쌓기",
+      "entry": "@wedly/ui-shared/design/toast",
+      "kit": "boardui",
+      "replaces": [
+        "Toast"
+      ]
+    },
+    {
+      "role": "accordion",
+      "title": "접고 펴기",
+      "entry": "@wedly/ui-shared/design/accordion",
+      "kit": "boardui",
+      "replaces": [
+        "Accordion"
+      ]
+    },
+    {
+      "role": "spinner",
+      "title": "불러오는 중 표시",
+      "entry": "@wedly/ui-shared/design/spinner",
+      "kit": "boardui",
+      "replaces": [
+        "Spinner"
+      ]
+    },
+    {
+      "role": "progress",
+      "title": "진행 막대·고리",
+      "entry": "@wedly/ui-shared/design/progress",
+      "kit": "boardui",
+      "replaces": [
+        "ProgressBar"
+      ]
+    },
+    {
+      "role": "meter",
+      "title": "사용량 막대",
+      "entry": "@wedly/ui-shared/design/meter",
+      "kit": "boardui"
+    },
+    {
+      "role": "skeleton",
+      "title": "자리 먼저 보이기",
+      "entry": "@wedly/ui-shared/design/skeleton",
+      "kit": "boardui",
+      "replaces": [
+        "Skeleton"
+      ]
+    },
+    {
+      "role": "command-palette",
+      "title": "⌘K 찾기 창",
+      "entry": "@wedly/ui-shared/design/command-palette",
+      "kit": "boardui"
+    },
+    {
+      "role": "token-input",
+      "title": "@·/ 넣는 입력칸",
+      "entry": "@wedly/ui-shared/design/token-input",
+      "kit": "boardui",
+      "replaces": [
+        "TagInput"
+      ]
+    },
+    {
+      "role": "context-menu",
+      "title": "오른쪽 클릭 메뉴",
+      "entry": "@wedly/ui-shared/design/context-menu",
+      "kit": "boardui"
+    },
+    {
+      "role": "search-field",
+      "title": "찾기 칸",
+      "entry": "@wedly/ui-shared/design/search-field",
+      "kit": "boardui",
+      "replaces": [
+        "SearchField"
+      ]
+    },
+    {
+      "role": "number-field",
+      "title": "숫자 입력(원·%)",
+      "entry": "@wedly/ui-shared/design/number-field",
+      "kit": "boardui",
+      "replaces": [
+        "NumberInput"
+      ]
+    },
+    {
+      "role": "time-field",
+      "title": "시각 입력",
+      "entry": "@wedly/ui-shared/design/time-field",
+      "kit": "boardui",
+      "replaces": [
+        "TimeField"
+      ]
+    },
+    {
+      "role": "tag-group",
+      "title": "꼬리표 묶음",
+      "entry": "@wedly/ui-shared/design/tag-group",
+      "kit": "boardui"
+    },
+    {
+      "role": "date-calendar",
+      "title": "달력(하루·기간)",
+      "entry": "@wedly/ui-shared/design/date-calendar",
+      "kit": "boardui",
+      "replaces": [
+        "MiniCalendar"
+      ]
+    },
+    {
+      "role": "color-picker",
+      "title": "색 고르기",
+      "entry": "@wedly/ui-shared/design/color-picker",
+      "kit": "boardui"
+    },
+    {
+      "role": "tree-view",
+      "title": "접히는 나무 목록",
+      "entry": "@wedly/ui-shared/design/tree-view",
+      "kit": "boardui",
+      "replaces": [
+        "TreeView"
+      ]
+    },
+    {
+      "role": "button",
+      "title": "버튼",
+      "entry": "@wedly/ui-shared/design/button",
+      "kit": "boardui",
+      "replaces": [
+        "Button"
+      ]
+    },
+    {
+      "role": "icon-button",
+      "title": "아이콘 버튼(옛 이름)",
+      "entry": "@wedly/ui-shared/design/icon-button",
+      "kit": "boardui",
+      "replaces": [
+        "IconButton"
+      ]
+    },
+    {
+      "role": "link-button",
+      "title": "글자 링크 버튼",
+      "entry": "@wedly/ui-shared/design/link-button",
+      "kit": "boardui",
+      "replaces": [
+        "TextLink"
+      ]
+    },
+    {
+      "role": "button-group",
+      "title": "붙은 버튼 묶음",
+      "entry": "@wedly/ui-shared/design/button-group",
+      "kit": "boardui",
+      "replaces": [
+        "ButtonGroup"
+      ]
+    },
+    {
+      "role": "close-button",
+      "title": "닫기 버튼",
+      "entry": "@wedly/ui-shared/design/close-button",
+      "kit": "boardui"
+    },
+    {
+      "role": "input",
+      "title": "입력 칸",
+      "entry": "@wedly/ui-shared/design/input",
+      "kit": "boardui",
+      "replaces": [
+        "Input"
+      ]
+    },
+    {
+      "role": "textarea",
+      "title": "여러 줄 입력",
+      "entry": "@wedly/ui-shared/design/textarea",
+      "kit": "boardui",
+      "replaces": [
+        "Textarea"
+      ]
+    },
+    {
+      "role": "checkbox",
+      "title": "체크칸",
+      "entry": "@wedly/ui-shared/design/checkbox",
+      "kit": "boardui",
+      "replaces": [
+        "Checkbox"
+      ]
+    },
+    {
+      "role": "checkbox-card",
+      "title": "체크 카드",
+      "entry": "@wedly/ui-shared/design/checkbox-card",
+      "kit": "boardui"
+    },
+    {
+      "role": "radio",
+      "title": "하나 고르기",
+      "entry": "@wedly/ui-shared/design/radio",
+      "kit": "boardui",
+      "replaces": [
+        "Radio",
+        "RadioGroup"
+      ]
+    },
+    {
+      "role": "radio-card",
+      "title": "하나 고르기 카드",
+      "entry": "@wedly/ui-shared/design/radio-card",
+      "kit": "boardui"
+    },
+    {
+      "role": "switch",
+      "title": "켜고 끄기",
+      "entry": "@wedly/ui-shared/design/switch",
+      "kit": "boardui",
+      "replaces": [
+        "Switch"
+      ]
+    },
+    {
+      "role": "switch-card",
+      "title": "켜고 끄기 줄",
+      "entry": "@wedly/ui-shared/design/switch-card",
+      "kit": "boardui"
+    },
+    {
+      "role": "theme-toggle",
+      "title": "밝게/어둡게 전환",
+      "entry": "@wedly/ui-shared/design/theme-toggle",
+      "kit": "boardui"
+    },
+    {
+      "role": "select",
+      "title": "고르기",
+      "entry": "@wedly/ui-shared/design/select",
+      "kit": "boardui",
+      "replaces": [
+        "CustomSelect"
+      ]
+    },
+    {
+      "role": "slider",
+      "title": "범위 밀기",
+      "entry": "@wedly/ui-shared/design/slider",
+      "kit": "boardui",
+      "replaces": [
+        "Slider"
+      ]
+    },
+    {
+      "role": "social-button",
+      "title": "소셜 로그인 버튼",
+      "entry": "@wedly/ui-shared/design/social-button",
+      "kit": "boardui"
+    },
+    {
+      "role": "dropdown",
+      "title": "펼침 메뉴",
+      "entry": "@wedly/ui-shared/design/dropdown",
+      "kit": "boardui",
+      "replaces": [
+        "Dropdown",
+        "ActionMenu"
+      ]
+    },
+    {
+      "role": "divider",
+      "title": "구분선",
+      "entry": "@wedly/ui-shared/design/divider",
+      "kit": "boardui",
+      "replaces": [
+        "Divider"
+      ]
+    },
+    {
+      "role": "file-upload",
+      "title": "파일 끌어 놓기·진행",
+      "entry": "@wedly/ui-shared/design/file-upload",
+      "kit": "boardui",
+      "replaces": [
+        "FileUploadField"
+      ]
+    },
+    {
+      "role": "tabs",
+      "title": "탭",
+      "entry": "@wedly/ui-shared/design/tabs",
+      "kit": "boardui",
+      "replaces": [
+        "Tabs"
+      ]
+    },
+    {
+      "role": "table",
+      "title": "기본 표",
+      "entry": "@wedly/ui-shared/design/table",
+      "kit": "boardui",
+      "replaces": [
+        "Table"
+      ]
+    },
+    {
+      "role": "tooltip",
+      "title": "말풍선 설명",
+      "entry": "@wedly/ui-shared/design/tooltip",
+      "kit": "boardui",
+      "replaces": [
+        "Tooltip"
+      ]
+    },
+    {
+      "role": "counter",
+      "title": "숫자 알약",
+      "entry": "@wedly/ui-shared/design/counter",
+      "kit": "boardui"
+    },
+    {
+      "role": "badge",
+      "title": "배지(옛 이름)",
+      "entry": "@wedly/ui-shared/design/badge",
+      "kit": "boardui",
+      "replaces": [
+        "NotificationBadge"
+      ]
+    },
+    {
+      "role": "chip",
+      "title": "상태·증감 칩",
+      "entry": "@wedly/ui-shared/design/chip",
+      "kit": "boardui",
+      "replaces": [
+        "Badge"
+      ]
+    },
+    {
+      "role": "status-dot",
+      "title": "상태 점",
+      "entry": "@wedly/ui-shared/design/status-dot",
+      "kit": "boardui"
+    },
+    {
+      "role": "avatar",
+      "title": "사람 얼굴·이니셜",
+      "entry": "@wedly/ui-shared/design/avatar",
+      "kit": "boardui",
+      "replaces": [
+        "Avatar"
+      ]
+    },
+    {
+      "role": "breadcrumb",
+      "title": "경로 표시",
+      "entry": "@wedly/ui-shared/design/breadcrumb",
+      "kit": "boardui",
+      "replaces": [
+        "Breadcrumb"
+      ]
+    },
+    {
+      "role": "pagination",
+      "title": "쪽 넘김",
+      "entry": "@wedly/ui-shared/design/pagination",
+      "kit": "boardui",
+      "replaces": [
+        "Pagination"
+      ]
+    },
+    {
+      "role": "carousel",
+      "title": "넘겨 보기",
+      "entry": "@wedly/ui-shared/design/carousel",
+      "kit": "boardui",
+      "replaces": [
+        "Carousel"
+      ]
+    },
+    {
+      "role": "input-otp",
+      "title": "인증번호 칸",
+      "entry": "@wedly/ui-shared/design/input-otp",
+      "kit": "boardui"
+    },
+    {
+      "role": "segmented-control",
+      "title": "알약 전환",
+      "entry": "@wedly/ui-shared/design/segmented-control",
+      "kit": "boardui",
+      "replaces": [
+        "SegmentedControl"
+      ]
+    },
+    {
+      "role": "announcement",
+      "title": "공지 카드",
+      "entry": "@wedly/ui-shared/design/announcement",
+      "kit": "boardui"
+    },
+    {
+      "role": "notification",
+      "title": "알림 카드",
+      "entry": "@wedly/ui-shared/design/notification",
+      "kit": "boardui"
+    },
+    {
+      "role": "kbd",
+      "title": "단축키 표시",
+      "entry": "@wedly/ui-shared/design/kbd",
+      "kit": "boardui",
+      "replaces": [
+        "Kbd"
+      ]
+    },
+    {
+      "role": "date-picker",
+      "title": "날짜 고르기",
+      "entry": "@wedly/ui-shared/design/date-picker",
+      "kit": "boardui"
+    },
+    {
+      "role": "date-range-picker",
+      "title": "기간 고르기(달력 2개)",
+      "entry": "@wedly/ui-shared/design/date-range-picker",
+      "kit": "boardui"
+    },
+    {
+      "role": "meeting-scheduler",
+      "title": "날짜+시간 예약",
+      "entry": "@wedly/ui-shared/design/meeting-scheduler",
+      "kit": "boardui"
+    },
+    {
+      "role": "agent-runtime",
+      "title": "AI 대화 서버 연결",
+      "entry": "@wedly/ui-shared/design/agent-runtime",
+      "kit": "boardui"
+    },
+    {
+      "role": "agent-chat",
+      "title": "AI 대화 앱",
+      "entry": "@wedly/ui-shared/design/agent-chat",
+      "kit": "boardui"
+    },
+    {
+      "role": "app-shell",
+      "title": "앱 전체 틀",
+      "entry": "@wedly/ui-shared/design/app-shell",
+      "kit": "boardui"
+    },
+    {
+      "role": "agent-thinking",
+      "title": "AI 생각 중 표시",
+      "entry": "@wedly/ui-shared/design/agent-thinking",
+      "kit": "boardui"
+    },
+    {
+      "role": "agent-log",
+      "title": "AI 작업 기록",
+      "entry": "@wedly/ui-shared/design/agent-log",
+      "kit": "boardui"
+    },
+    {
+      "role": "composer-loader",
+      "title": "입력창 로딩 빛",
+      "entry": "@wedly/ui-shared/design/composer-loader",
+      "kit": "boardui"
+    },
+    {
+      "role": "sidebar",
+      "title": "왼쪽 메뉴",
+      "entry": "@wedly/ui-shared/design/sidebar",
+      "kit": "boardui"
+    },
+    {
+      "role": "settings-modal",
+      "title": "설정 창(12쪽)",
+      "entry": "@wedly/ui-shared/design/settings-modal",
+      "kit": "boardui"
+    },
+    {
+      "role": "auth-card",
+      "title": "로그인 카드",
+      "entry": "@wedly/ui-shared/design/auth-card",
+      "kit": "boardui"
+    },
+    {
+      "role": "notification-center",
+      "title": "알림센터",
+      "entry": "@wedly/ui-shared/design/notification-center",
+      "kit": "boardui"
+    },
+    {
+      "role": "data-grid",
+      "title": "엑셀식 표(칸 고치기·범위 선택)",
+      "entry": "@wedly/ui-shared/design/data-grid",
+      "kit": "boardui"
+    },
+    {
+      "role": "data-table",
+      "title": "목록 표(정렬·선택·쪽)",
+      "entry": "@wedly/ui-shared/design/data-table",
+      "kit": "boardui"
+    },
+    {
+      "role": "stat-cards",
+      "title": "숫자 카드 줄",
+      "entry": "@wedly/ui-shared/design/stat-cards",
+      "kit": "boardui",
+      "replaces": [
+        "StatCard"
+      ]
+    },
+    {
+      "role": "revenue-chart-card",
+      "title": "매출 영역 그래프",
+      "entry": "@wedly/ui-shared/design/revenue-chart-card",
+      "kit": "boardui"
+    },
+    {
+      "role": "orders-chart-card",
+      "title": "막대 비교 그래프",
+      "entry": "@wedly/ui-shared/design/orders-chart-card",
+      "kit": "boardui"
+    },
+    {
+      "role": "important-alerts-card",
+      "title": "중요 알림 카드",
+      "entry": "@wedly/ui-shared/design/important-alerts-card",
+      "kit": "boardui"
+    },
+    {
+      "role": "patient-info-card",
+      "title": "정보 카드(이름·값 줄)",
+      "entry": "@wedly/ui-shared/design/patient-info-card",
+      "kit": "boardui"
+    }
+  ]
+}
