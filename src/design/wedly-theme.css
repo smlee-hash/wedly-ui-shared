@@ -216,9 +216,11 @@
   --color-status-info-bg: var(--color-status-info-bg);
 }
 
+/* `.dark [data-light-paper]`: 어두운 화면 안에서도 밝게 보여야 하는 자리(저장된 문서·메일 본문처럼 밝은 바탕용 색이 박힌 상자). */
 :root,
 [data-wedly-design="wedly"],
-[data-boardui-skin="wedly"] {
+[data-boardui-skin="wedly"],
+.dark [data-light-paper] {
   /* Inter (Latin & tabular digits, opsz axis) + Pretendard Variable (Hangul) */
   --font-sans: var(--font-inter), "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --font-mono-source: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
