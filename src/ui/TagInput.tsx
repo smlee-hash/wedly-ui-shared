@@ -39,7 +39,7 @@ export function TagInput({
           {label}
         </label>
       )}
-      <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-lg border border-wedly-bd bg-[var(--color-background-primary-default,#ffffff)] px-2 py-1.5 focus-within:ring-2 focus-within:ring-wedly-accent">
+      <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-lg border border-wedly-bd bg-[var(--color-background-primary-default,white)] px-2 py-1.5 focus-within:ring-2 focus-within:ring-wedly-accent">
         {values.map((v) => (
           <span key={v} className="inline-flex items-center gap-1 rounded-full bg-wedly-bg-blue px-2.5 py-0.5 text-wedly-hint font-medium text-wedly-navy">
             {v}

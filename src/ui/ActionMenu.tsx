@@ -120,7 +120,7 @@ export function ActionMenu({
               moveFocus(-1);
             }
           }}
-          className="z-[100] min-w-36 rounded-xl border border-wedly-bd bg-[var(--color-background-primary-default,#ffffff)] py-1 shadow-[0_4px_16px_rgba(0,0,0,0.08)]"
+          className="z-[100] min-w-36 rounded-xl border border-wedly-bd bg-[var(--color-background-primary-default,white)] py-1 shadow-[0_4px_16px_rgba(0,0,0,0.08)]"
         >
           {items.map((item) => (
             <button

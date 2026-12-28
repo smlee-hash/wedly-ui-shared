@@ -42,7 +42,7 @@ export function Toast({
     <div
       role="status"
       className={cn(
-        "inline-flex items-center gap-2 rounded-xl border border-wedly-bd bg-[var(--color-background-primary-default,#ffffff)] px-4 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.04)]",
+        "inline-flex items-center gap-2 rounded-xl border border-wedly-bd bg-[var(--color-background-primary-default,white)] px-4 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.04)]",
         className,
       )}
     >

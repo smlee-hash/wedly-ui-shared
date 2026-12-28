@@ -23,7 +23,7 @@ export function StatCard({
   return (
     <div
       className={cn(
-        "rounded-2xl border border-wedly-bd bg-[var(--color-background-primary-default,#ffffff)] p-3 shadow-[0_1px_2px_rgba(0,0,0,0.04)]",
+        "rounded-2xl border border-wedly-bd bg-[var(--color-background-primary-default,white)] p-3 shadow-[0_1px_2px_rgba(0,0,0,0.04)]",
         className,
       )}
     >

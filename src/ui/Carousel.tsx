@@ -20,7 +20,7 @@ export function Carousel({ slides, className }: { slides: ReactNode[]; className
           type="button"
           aria-label="이전 장"
           onClick={() => go(safe - 1)}
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-wedly-bd bg-[var(--color-background-primary-default,#ffffff)] text-wedly-t2 shadow-sm hover:bg-wedly-bg-gray"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-wedly-bd bg-[var(--color-background-primary-default,white)] text-wedly-t2 shadow-sm hover:bg-wedly-bg-gray"
         >
           ‹
         </button>
@@ -29,7 +29,7 @@ export function Carousel({ slides, className }: { slides: ReactNode[]; className
           type="button"
           aria-label="다음 장"
           onClick={() => go(safe + 1)}
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-wedly-bd bg-[var(--color-background-primary-default,#ffffff)] text-wedly-t2 shadow-sm hover:bg-wedly-bg-gray"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-wedly-bd bg-[var(--color-background-primary-default,white)] text-wedly-t2 shadow-sm hover:bg-wedly-bg-gray"
         >
           ›
         </button>
