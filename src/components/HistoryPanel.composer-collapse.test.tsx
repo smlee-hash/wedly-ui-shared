@@ -320,7 +320,7 @@ describe("작성칸 접기 — 앱이 켰을 때", () => {
 
 describe("같은 파일의 남은 결함", () => {
   it("올려 읽다가 화면이 잠시 숨어도(좁은 화면의 다른 탭), 돌아온 뒤 새로고침에 맨 아래로 끌려가지 않는다", async () => {
-    let list1: UnifiedComment[] = [{ id: "a1", name: "배보라", text: "첫 글", createdAt: "2026-12-02T01:00:00.000Z", source: "erp" }];
+    let list1: UnifiedComment[] = [{ id: "a1", name: "김담당", text: "첫 글", createdAt: "2026-12-02T01:00:00.000Z", source: "erp" }];
     adapter = { ...adapter, fetch: async () => ({ comments: [...list1] }) };
     vi.useFakeTimers();
     try {
