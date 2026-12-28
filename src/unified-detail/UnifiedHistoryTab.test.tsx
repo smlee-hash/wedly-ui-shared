@@ -387,6 +387,44 @@ describe("UnifiedHistoryTab — 본문 아래 앱 줄", () => {
   });
 });
 
+describe("UnifiedHistoryTab — 작성칸 접기", () => {
+  const composerHidden = () => must(q("[data-history-composer]"), "작성칸").classList.contains("hidden");
+
+  it("안 주면 접기 단추 없이 늘 펼쳐져 있다(하이브·일루아)", async () => {
+    await render(makeSet().sources);
+    expect(composerHidden()).toBe(false);
+    expect(q("[data-history-composer-open]")).toBeNull();
+    expect(q("[data-history-composer-close]")).toBeNull();
+  });
+
+  it("켜면 접힌 채 열리고, 펼치면 기록할 곳을 골라 그 분야에 등록된다", async () => {
+    const set = makeSet();
+    await render(set.sources, { collapsibleComposer: true, contextDomain: "tax" });
+    expect(composerHidden()).toBe(true);
+    await click(q("[data-history-composer-open]"), "기록 추가");
+    expect(composerHidden()).toBe(false);
+    await pickCompose("gov");
+    await send("정부지원금에 남김");
+    expect(set.gov.create).toHaveBeenCalledTimes(1);
+    expect(set.tax.create).not.toHaveBeenCalled();
+    expect(composerHidden()).toBe(false);
+  });
+
+  it("접은 채 다른 분야 단추를 눌러도 접힌 상태와 쓰던 글이 남는다", async () => {
+    await render(makeSet().sources, { collapsibleComposer: true, contextDomain: "tax" });
+    await click(q("[data-history-composer-open]"), "기록 추가");
+    await typeInto(composerTextarea(), "쓰다 만 글");
+    await click(q("[data-history-composer-close]"), "접기");
+    await click(filterButton("gov"), "정부지원금 단추");
+    expect(composerHidden()).toBe(true);
+    expect(shownTexts()).toEqual([SHARED.text, GOV_ONLY.text]);
+    expect(must(q("[data-history-composer-open]"), "기록 추가").textContent).toContain("쓰다 만 글");
+    await click(q("[data-history-composer-open]"), "기록 추가");
+    expect(composerTextarea().value).toBe("쓰다 만 글");
+    expect(composeSelect().value).toBe("gov");
+  });
+});
+
 describe("UnifiedHistoryTab — 기록할 곳", () => {
   it("「전체」에서는 contextDomain, 분야 단추에서는 그 분야, select 로 고르면 고른 값이다 — 단추를 다시 누르면 고른 값이 풀린다", async () => {
     const set = makeSet();
