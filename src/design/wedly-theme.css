@@ -1,0 +1,556 @@
+/* ═══════════════════════════════════════════════════════════════════════════════
+ * WEDLY 3-Tier Design Tokens & BoardUI Tone-and-Manner Override (NO.1100 §4 · §11 · §12)
+ *
+ * Principle (§11 highest priority):
+ *   - BoardUI's original spacing, sizing, density, radii, shadows, elevation,
+ *     motion timings/curves, states, keyboard, accessibility, and chart mechanics
+ *     stay 100% untouched in src/boardui/styles/{theme,typography,globals}.css.
+ *   - Only tone & manner (WEDLY colors, Inter + Pretendard font stack, dark mode
+ *     palette) are mapped here.
+ *   - Inside `[data-boardui-skin="original"]` (used for side-by-side comparison
+ *     in /design-system), WEDLY color overrides do NOT apply so the true BoardUI
+ *     original renders verbatim alongside the WEDLY-toned version.
+ *
+ * NO.1107: 앱마다 있던 복사본을 없애고 이 파일 하나로 모았다. 앱은 `@wedly/ui-shared/design/styles.css`
+ * 한 줄만 가져온다. 표식은 `<html data-wedly-design="wedly">` 하나라 모달·펼침 메뉴·알림(포털)까지 이어진다.
+ *
+ * Note: Do NOT declare `--wedly-*` variables in this file. 38색은 각 앱의 `src/app/globals.css` `:root` 블록에만 둔다.
+ * ═══════════════════════════════════════════════════════════════════════════════ */
+
+@theme static {
+  /* ── Tier 1: Primitives (11-step ramps anchored on WEDLY brand & semantic colors) ── */
+  /* Brand Accent Blue — 500 = #006AFF (WEDLY Accent), 600 = #0055CC, 700 = #004AB5 */
+  --color-w-blue-50:  #F0F6FF;
+  --color-w-blue-100: #D3E5FE;
+  --color-w-blue-200: #A8CCFE;
+  --color-w-blue-300: #74B0FF;
+  --color-w-blue-400: #3B8CFF;
+  --color-w-blue-500: #006AFF;
+  --color-w-blue-600: #0055CC;
+  --color-w-blue-700: #004AB5;
+  --color-w-blue-800: #003A8C;
+  --color-w-blue-900: #062A63;
+  --color-w-blue-950: #0A2244;
+
+  /* Navy-tinted Neutral — anchored on WEDLY Navy #0A2244, Page #F0F6FF, Border #C9DDF6 */
+  --color-w-slate-50:  #F7FAFF;
+  --color-w-slate-100: #F0F6FF;
+  --color-w-slate-200: #E6EFFC;
+  --color-w-slate-300: #C9DDF6;
+  --color-w-slate-400: #9BB4D4;
+  --color-w-slate-500: #70767D;
+  --color-w-slate-600: #5D5F6D;
+  --color-w-slate-700: #384459;
+  --color-w-slate-800: #1D2D49;
+  --color-w-slate-900: #102442;
+  --color-w-slate-950: #0A2244;
+
+  /* Semantic Red — 500 = #E03131, 600 = #C92A2A, 700 = #B02525 */
+  --color-w-red-50:  #FFF5F5;
+  --color-w-red-100: #FFDBDB;
+  --color-w-red-200: #FFC2C2;
+  --color-w-red-300: #FFA8A8;
+  --color-w-red-400: #F26464;
+  --color-w-red-500: #E03131;
+  --color-w-red-600: #C92A2A;
+  --color-w-red-700: #B02525;
+  --color-w-red-800: #8F1D1D;
+  --color-w-red-900: #6E1616;
+  --color-w-red-950: #4A0D0D;
+
+  /* Semantic Green — 600 = #2B8A3E, 700 = #247434 */
+  --color-w-green-50:  #ECFDF0;
+  --color-w-green-100: #A8F5BA;
+  --color-w-green-200: #8CE99A;
+  --color-w-green-300: #69DB7C;
+  --color-w-green-400: #40C057;
+  --color-w-green-500: #33A348;
+  --color-w-green-600: #2B8A3E;
+  --color-w-green-700: #247434;
+  --color-w-green-800: #1C5B28;
+  --color-w-green-900: #15451E;
+  --color-w-green-950: #0C2B12;
+
+  /* Semantic Gold — 500 = #F59F00, 700 = #8C5B00 */
+  --color-w-gold-50:  #FFFBEB;
+  --color-w-gold-100: #F6E48C;
+  --color-w-gold-200: #FFE066;
+  --color-w-gold-300: #FFD43B;
+  --color-w-gold-400: #FCC419;
+  --color-w-gold-500: #F59F00;
+  --color-w-gold-600: #C97D00;
+  --color-w-gold-700: #8C5B00;
+  --color-w-gold-800: #6E4700;
+  --color-w-gold-900: #523500;
+  --color-w-gold-950: #362200;
+
+  /* Semantic Purple — 500 = #7048E8, 600 = #6843D8 */
+  --color-w-purple-50:  #F6F2FF;
+  --color-w-purple-100: #E6D6FF;
+  --color-w-purple-200: #D0BFFF;
+  --color-w-purple-300: #B197FC;
+  --color-w-purple-400: #9775FA;
+  --color-w-purple-500: #7048E8;
+  --color-w-purple-600: #6843D8;
+  --color-w-purple-700: #5433B5;
+  --color-w-purple-800: #41268F;
+  --color-w-purple-900: #2E1A69;
+  --color-w-purple-950: #1E1045;
+
+  /* Semantic Teal — 500 = #0CA678, 700 = #087353 */
+  --color-w-teal-50:  #E9FDFB;
+  --color-w-teal-100: #7EF7EF;
+  --color-w-teal-200: #63E6BE;
+  --color-w-teal-300: #38D9A9;
+  --color-w-teal-400: #20C997;
+  --color-w-teal-500: #0CA678;
+  --color-w-teal-600: #099268;
+  --color-w-teal-700: #087353;
+  --color-w-teal-800: #06573E;
+  --color-w-teal-900: #043E2C;
+  --color-w-teal-950: #02261B;
+
+  /* Semantic Pink — 500 = #D6336C, 600 = #B22A5A */
+  --color-w-pink-50:  #FFF0F6;
+  --color-w-pink-100: #FFCFE9;
+  --color-w-pink-200: #FCC2D7;
+  --color-w-pink-300: #FAA2C1;
+  --color-w-pink-400: #F06595;
+  --color-w-pink-500: #D6336C;
+  --color-w-pink-600: #B22A5A;
+  --color-w-pink-700: #94224A;
+  --color-w-pink-800: #731939;
+  --color-w-pink-900: #541229;
+  --color-w-pink-950: #360A19;
+
+  /* Semantic Orange — 500 = #E8590C */
+  --color-w-orange-50:  #FFF4E6;
+  --color-w-orange-100: #FFE8CC;
+  --color-w-orange-200: #FFD8A8;
+  --color-w-orange-300: #FFC078;
+  --color-w-orange-400: #FFA94D;
+  --color-w-orange-500: #E8590C;
+  --color-w-orange-600: #D9480F;
+  --color-w-orange-700: #B83A0B;
+  --color-w-orange-800: #8F2C08;
+  --color-w-orange-900: #692005;
+  --color-w-orange-950: #421303;
+
+  /* ── Newly added non-color token scales (NO.1100 §4) ── */
+  /* Spacing scale (4px base grid) */
+  --w-space-1: 4px;
+  --w-space-1-5: 6px;
+  --w-space-2: 8px;
+  --w-space-3: 12px;
+  --w-space-4: 16px;
+  --w-space-5: 20px;
+  --w-space-6: 24px;
+  --w-space-8: 32px;
+  --w-space-10: 40px;
+  --w-space-12: 48px;
+  --w-space-16: 64px;
+
+  /* Motion durations & curves (preserves BoardUI spring/shimmer + WEDLY 150/200/250ms) */
+  --w-motion-instant: 100ms;
+  --w-motion-fast: 150ms;
+  --w-motion-base: 200ms;
+  --w-motion-slow: 250ms;
+  --w-motion-ease-out: cubic-bezier(0, 0, 0.2, 1);
+  --w-motion-ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --w-motion-ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* Z-index elevation ladder */
+  --w-z-base: 0;
+  --w-z-sticky: 20;
+  --w-z-sidebar: 30;
+  --w-z-dropdown: 40;
+  --w-z-modal: 50;
+  --w-z-popover: 60;
+  --w-z-drawer: 70;
+  --w-z-toast: 100;
+  --w-z-max: 110;
+
+  /* Control heights */
+  --w-control-xs: 28px;
+  --w-control-sm: 32px;
+  --w-control-md: 36px;
+  --w-control-lg: 40px;
+
+  /* Table / list density */
+  --w-density-normal-row: 44px;
+  --w-density-normal-cell-y: 10px;
+  --w-density-compact-row: 34px;
+  --w-density-compact-cell-y: 6px;
+
+  /* Focus ring */
+  --w-focus-width: 2px;
+  --w-focus-offset: 2px;
+
+  /* Breakpoints (reference tokens; responsive media queries keep Tailwind rem defaults) */
+  --w-bp-sm: 640px;
+  --w-bp-md: 768px;
+  --w-bp-lg: 1024px;
+  --w-bp-xl: 1280px;
+  --w-bp-2xl: 1536px;
+  --w-bp-3xl: 1750px;
+}
+
+/* ── Tier 2: Semantic Light Mode (WEDLY Tone-and-Manner over BoardUI Semantic Tokens) ──
+ * Scoped with :where(:root, [data-boardui-skin="wedly"]) so that
+ * `[data-boardui-skin="original"]` can restore BoardUI's untouched original palette
+ * for 1:1 side-by-side comparison on /design-system.
+ */
+@theme inline {
+  --color-border-card: var(--color-border-card);
+  --color-border-input-default: var(--color-border-input-default);
+  --color-border-input-hover: var(--color-border-input-hover);
+  --color-border-input-focus: var(--color-border-input-focus);
+  --color-border-input-error: var(--color-border-input-error);
+  --color-status-positive-text: var(--color-status-positive-text);
+  --color-status-positive-bg: var(--color-status-positive-bg);
+  --color-status-negative-text: var(--color-status-negative-text);
+  --color-status-negative-bg: var(--color-status-negative-bg);
+  --color-status-warning-text: var(--color-status-warning-text);
+  --color-status-warning-bg: var(--color-status-warning-bg);
+  --color-status-info-text: var(--color-status-info-text);
+  --color-status-info-bg: var(--color-status-info-bg);
+}
+
+/* `.dark [data-light-paper]`: 어두운 화면 안에서도 밝게 보여야 하는 자리(저장된 문서·메일 본문처럼 밝은 바탕용 색이 박힌 상자). */
+:root,
+[data-wedly-design="wedly"],
+[data-boardui-skin="wedly"],
+.dark [data-light-paper] {
+  /* Inter (Latin & tabular digits, opsz axis) + Pretendard Variable (Hangul) */
+  --font-sans: var(--font-inter), "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono-source: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+
+  /* Accent ramp -> WEDLY Brand Blue (#006AFF) */
+  --color-accent-50:  var(--color-w-blue-50);
+  --color-accent-100: var(--color-w-blue-100);
+  --color-accent-200: var(--color-w-blue-200);
+  --color-accent-300: var(--color-w-blue-300);
+  --color-accent-400: var(--color-w-blue-400);
+  --color-accent-500: var(--color-w-blue-500);
+  --color-accent-600: var(--color-w-blue-600);
+  --color-accent-700: var(--color-w-blue-700);
+  --color-accent-800: var(--color-w-blue-800);
+  --color-accent-900: var(--color-w-blue-900);
+  --color-accent-950: var(--color-w-blue-950);
+
+  /* Text & Foreground (WCAG AA >= 4.5:1 verified against surfaces) */
+  --color-text-primary:               var(--color-w-slate-950);
+  --color-text-secondary:             var(--color-w-slate-600);
+  --color-text-tertiary:              var(--color-w-slate-500);
+  --color-text-placeholder:           var(--color-w-slate-500);
+  --color-text-error-primary:         var(--color-w-red-600);
+  --color-text-destructive:           var(--color-w-red-700);
+  --color-foreground-icon-primary:    var(--color-w-slate-950);
+  --color-foreground-icon-hover:      #000000;
+  --color-foreground-icon-secondary:  var(--color-w-slate-600);
+  --color-foreground-icon-tertiary:   var(--color-w-slate-500);
+  --color-foreground-icon-error:      var(--color-w-red-600);
+
+  /* Surfaces (WEDLY crisp white cards + soft blue-tinted neutral steps) */
+  --color-background-full:              #FFFFFF;
+  --color-background-primary-default:   #FFFFFF;
+  --color-background-inner-default:     #FFFFFF;
+  --color-background-primary-hover:     var(--color-w-slate-50);
+  --color-background-primary-active:    var(--color-w-slate-200);
+  --color-background-primary-disabled:  var(--color-w-slate-100);
+  --color-background-secondary-default: var(--color-w-slate-100);
+  --color-background-secondary-hover:   var(--color-w-slate-200);
+  --color-background-tertiary-default:  var(--color-w-slate-200);
+  --color-background-tertiary-hover:    var(--color-w-slate-300);
+  --color-background-tertiary-error:    var(--color-w-red-100);
+  --color-background-quaternary-error:  var(--color-w-red-200);
+
+  /* Borders & Focus Ring */
+  --color-border-card:             var(--color-w-slate-300);
+  --color-border-table:            var(--color-w-slate-300);
+  --color-border-button-default:   var(--color-w-slate-300);
+  --color-border-button-group:     var(--color-w-slate-300);
+  --color-border-input-default:    var(--color-w-slate-300);
+  --color-border-input-hover:      var(--color-w-slate-400);
+  --color-border-input-focus:      var(--color-w-blue-500);
+  --color-border-input-error:      var(--color-w-red-500);
+  --color-separator-border:        var(--color-w-slate-300);
+  --color-separator-border-strong: var(--color-w-slate-400);
+  --color-border-focus-ring:       var(--color-w-blue-500);
+
+  /* States (WEDLY semantic colors + >=4.5:1 ink pairs) */
+  --color-state-success-text: var(--color-w-green-700);
+  --color-state-success-base: var(--color-w-green-100);
+  --color-status-positive-text: var(--color-w-green-700);
+  --color-status-positive-bg:   var(--color-w-green-100);
+  --color-status-negative-text: var(--color-w-red-700);
+  --color-status-negative-bg:   var(--color-w-red-100);
+  --color-status-warning-text:  var(--color-w-slate-950);
+  --color-status-warning-bg:    var(--color-w-gold-100);
+  --color-status-info-text:     var(--color-w-blue-600);
+  --color-status-info-bg:       var(--color-w-blue-100);
+
+  /* Chart ordered palette (WEDLY brand & semantic series + matching active hover pairs) */
+  --color-chart-1: var(--color-w-blue-500);
+  --color-chart-1-active: var(--color-w-blue-600);
+  --color-chart-2: var(--color-w-teal-500);
+  --color-chart-2-active: var(--color-w-teal-600);
+  --color-chart-3: var(--color-w-purple-500);
+  --color-chart-3-active: var(--color-w-purple-600);
+  --color-chart-4: var(--color-w-gold-500);
+  --color-chart-4-active: var(--color-w-gold-600);
+  --color-chart-5: var(--color-w-pink-500);
+  --color-chart-5-active: var(--color-w-pink-600);
+  --color-chart-6: var(--color-w-orange-500);
+  --color-chart-6-active: var(--color-w-orange-600);
+  --color-chart-7: var(--color-w-green-600);
+  --color-chart-7-active: var(--color-w-green-700);
+  --color-chart-8: var(--color-w-slate-950);
+  --color-chart-8-active: var(--color-w-slate-800);
+
+  /* Tier 3: Component semantic defaults (consuming Tier 2 only) */
+  --w-comp-button-primary-bg:    var(--color-accent-500);
+  --w-comp-button-primary-hover: var(--color-accent-600);
+  --w-comp-button-primary-active:var(--color-accent-700);
+  --w-comp-table-row-height:     var(--w-density-normal-row);
+  --w-comp-table-header-bg:      var(--color-background-secondary-default);
+  --w-comp-table-border:         var(--color-border-table);
+  --w-comp-input-height:         var(--w-control-md);
+  --w-comp-input-border:         var(--color-border-input-default);
+  --w-comp-card-bg:              var(--color-background-primary-default);
+  --w-comp-card-border:          var(--color-border-card);
+}
+
+/* ── Tier 2: Semantic Dark Mode (2026-12-27 대표님 확정: BoardUI 기준 원본 뉴트럴 다크 팔레트 유지) ──
+ * Surface, text, and border keep BoardUI's original neutral charcoal dark palette;
+ * only accent ramp (WEDLY Blue #006AFF), Inter+Pretendard font, and Korean copy reflect WEDLY.
+ */
+.dark,
+.dark[data-wedly-design="wedly"],
+.dark [data-wedly-design="wedly"],
+.dark[data-boardui-skin="wedly"],
+.dark [data-boardui-skin="wedly"] {
+  --color-accent-50:  var(--color-w-blue-50);
+  --color-accent-100: var(--color-w-blue-100);
+  --color-accent-200: var(--color-w-blue-200);
+  --color-accent-300: var(--color-w-blue-300);
+  --color-accent-400: var(--color-w-blue-400);
+  --color-accent-500: var(--color-w-blue-500);
+  --color-accent-600: var(--color-w-blue-600);
+  --color-accent-700: var(--color-w-blue-700);
+  --color-accent-800: var(--color-w-blue-800);
+  --color-accent-900: var(--color-w-blue-900);
+  --color-accent-950: var(--color-w-blue-950);
+
+  --color-text-primary:               #FAFAFA;
+  --color-text-secondary:             #A3A3A3;
+  --color-text-tertiary:              #8E8E8E;
+  --color-text-placeholder:           #8E8E8E;
+  --color-text-error-primary:         #FF8787;
+  --color-text-destructive:           #FFA8A8;
+  --color-foreground-icon-primary:    #FAFAFA;
+  --color-foreground-icon-hover:      #FFFFFF;
+  --color-foreground-icon-secondary:  #A3A3A3;
+  --color-foreground-icon-tertiary:   #8E8E8E;
+  --color-foreground-icon-error:      #FF8787;
+
+  --color-background-full:              #111111;
+  --color-background-primary-default:   #171717;
+  --color-background-inner-default:     #1E1E1E;
+  --color-background-primary-hover:     #262626;
+  --color-background-primary-active:    #303030;
+  --color-background-primary-disabled:  #1C1C1C;
+  --color-background-secondary-default: #202020;
+  --color-background-secondary-hover:   #2B2B2B;
+  --color-background-tertiary-default:  #262626;
+  --color-background-tertiary-hover:    #363636;
+  --color-background-tertiary-error:    #3D161E;
+  --color-background-quaternary-error:  #571C27;
+
+  --color-border-card:             #2E2E2E;
+  --color-border-table:            #2E2E2E;
+  --color-border-button-default:   #3A3A3A;
+  --color-border-button-group:     #3A3A3A;
+  --color-border-input-default:    #3A3A3A;
+  --color-border-input-hover:      #525252;
+  --color-border-input-focus:      #3B8CFF;
+  --color-border-input-error:      #FF8787;
+  --color-separator-border:        #2E2E2E;
+  --color-separator-border-strong: #404040;
+  --color-border-focus-ring:       #3B8CFF;
+
+  --color-state-success-text: #8CE99A;
+  --color-state-success-base: #123820;
+  --color-status-positive-text: #8CE99A;
+  --color-status-positive-bg:   #123820;
+  --color-status-negative-text: #FFA8A8;
+  --color-status-negative-bg:   #3D161E;
+  --color-status-warning-text:  #FFE066;
+  --color-status-warning-bg:    #3D2E0A;
+  --color-status-info-text:     #7AB4FF;
+  --color-status-info-bg:       #0C2854;
+
+  --color-chart-1: #5CA0FF;
+  --color-chart-1-active: #7AB4FF;
+  --color-chart-2: #38D9A9;
+  --color-chart-2-active: #63E6BE;
+  --color-chart-3: #B197FC;
+  --color-chart-3-active: #D0BFFF;
+  --color-chart-4: #FFD43B;
+  --color-chart-4-active: #FFE066;
+  --color-chart-5: #F783AC;
+  --color-chart-5-active: #FAA2C1;
+  --color-chart-6: #FFA94D;
+  --color-chart-6-active: #FFC078;
+  --color-chart-7: #69DB7C;
+  --color-chart-7-active: #8CE99A;
+  --color-chart-8: #D4D4D4;
+  --color-chart-8-active: #FAFAFA;
+}
+
+/* ── Original BoardUI Skin Restoration Scope (for 1:1 /design-system comparison) ── */
+[data-boardui-skin="original"] {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-pretendard: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-sans);
+  --color-accent-50:  var(--color-blue-50);
+  --color-accent-100: var(--color-blue-100);
+  --color-accent-200: var(--color-blue-200);
+  --color-accent-300: var(--color-blue-300);
+  --color-accent-400: var(--color-blue-400);
+  --color-accent-500: var(--color-blue-500);
+  --color-accent-600: var(--color-blue-600);
+  --color-accent-700: var(--color-blue-700);
+  --color-accent-800: var(--color-blue-800);
+  --color-accent-900: var(--color-blue-900);
+  --color-accent-950: var(--color-blue-950);
+  --gradient-button-primary-default: linear-gradient(180deg, var(--color-blue-500), var(--color-blue-600));
+  --gradient-button-primary-hover: linear-gradient(180deg, var(--color-blue-600), var(--color-blue-700));
+  --color-text-primary: var(--color-neutral-950);
+  --color-text-secondary: var(--color-neutral-500);
+  --color-text-tertiary: var(--color-neutral-400);
+  --color-text-placeholder: var(--color-neutral-400);
+  --color-text-error-primary: var(--color-red-600);
+  --color-foreground-icon-primary: var(--color-neutral-950);
+  --color-foreground-icon-secondary: var(--color-neutral-500);
+  --color-background-full: var(--color-white);
+  --color-background-primary-default: var(--color-white);
+  --color-background-primary-hover: var(--color-neutral-50);
+  --color-background-secondary-default: var(--color-neutral-100);
+  --color-background-secondary-hover: var(--color-neutral-200);
+  --color-background-tertiary-default: var(--color-neutral-200);
+  --color-border-card: var(--color-neutral-200);
+  --color-border-table: var(--color-neutral-200);
+  --color-border-button-default: var(--color-neutral-200);
+  --color-border-input-default: var(--color-neutral-200);
+  --color-separator-border: var(--color-neutral-200);
+  --color-border-focus-ring: var(--color-blue-500);
+  --color-status-positive-text: var(--color-green-700);
+  --color-status-positive-bg: var(--color-green-50);
+  --color-status-negative-text: var(--color-red-700);
+  --color-status-negative-bg: var(--color-red-50);
+  --color-status-warning-text: var(--color-amber-700);
+  --color-status-warning-bg: var(--color-amber-50);
+  --color-status-info-text: var(--color-blue-700);
+  --color-status-info-bg: var(--color-blue-50);
+  --color-chart-1: var(--color-blue-500);
+  --color-chart-1-active: var(--color-blue-600);
+  --color-chart-2: var(--color-teal-500);
+  --color-chart-2-active: var(--color-teal-600);
+  --color-chart-3: var(--color-purple-500);
+  --color-chart-3-active: var(--color-purple-600);
+  --color-chart-4: var(--color-amber-500);
+  --color-chart-4-active: var(--color-amber-600);
+}
+
+.dark[data-boardui-skin="original"],
+.dark [data-boardui-skin="original"] {
+  --color-text-primary: var(--color-neutral-50);
+  --color-text-secondary: var(--color-neutral-400);
+  --color-text-tertiary: var(--color-neutral-500);
+  --color-text-placeholder: var(--color-neutral-500);
+  --color-text-error-primary: #FF8787;
+  --color-foreground-icon-primary: var(--color-neutral-50);
+  --color-foreground-icon-secondary: var(--color-neutral-400);
+  --color-background-full: var(--color-neutral-950);
+  --color-background-primary-default: var(--color-neutral-900);
+  --color-background-primary-hover: var(--color-neutral-800);
+  --color-background-secondary-default: var(--color-neutral-800);
+  --color-background-secondary-hover: var(--color-neutral-700);
+  --color-background-tertiary-default: var(--color-neutral-700);
+  --color-border-card: var(--color-neutral-800);
+  --color-border-table: var(--color-neutral-800);
+  --color-border-button-default: var(--color-neutral-700);
+  --color-border-input-default: var(--color-neutral-700);
+  --color-separator-border: var(--color-neutral-800);
+  --color-border-focus-ring: var(--color-blue-400);
+  --color-status-positive-text: #8CE99A;
+  --color-status-positive-bg: #123820;
+  --color-status-negative-text: #FFA8A8;
+  --color-status-negative-bg: #3D161E;
+  --color-status-warning-text: #FFE066;
+  --color-status-warning-bg: #3D2E0A;
+  --color-status-info-text: #7AB4FF;
+  --color-status-info-bg: #0C2854;
+  --color-chart-1: var(--color-blue-400);
+  --color-chart-1-active: var(--color-blue-300);
+  --color-chart-2: var(--color-teal-400);
+  --color-chart-2-active: var(--color-teal-300);
+  --color-chart-3: var(--color-purple-400);
+  --color-chart-3-active: var(--color-purple-300);
+  --color-chart-4: var(--color-amber-400);
+  --color-chart-4-active: var(--color-amber-300);
+}
+
+/* ── Typography harmony & tabular digits (NO.1100 §12) ── */
+.wedly-tabular,
+[data-numeric="true"],
+table td.text-right,
+table th.text-right {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── BoardUI dynamic visual utilities (keeps 100% original visuals without inline color literals) ── */
+.boardui-picker-sv-surface {
+  background-image: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, var(--picker-hue, #006AFF));
+  background-blend-mode: normal;
+}
+.boardui-picker-hue-rail {
+  background-image: linear-gradient(
+    to right,
+    hsl(0 100% 50%),
+    hsl(60 100% 50%),
+    hsl(120 100% 50%),
+    hsl(180 100% 50%),
+    hsl(240 100% 50%),
+    hsl(300 100% 50%),
+    hsl(360 100% 50%)
+  );
+}
+.boardui-weather-rim {
+  background-image: linear-gradient(
+    var(--weather-angle, 135deg),
+    rgb(255 255 255 / 0.5) 2.4%,
+    rgb(255 255 255 / 0) 46.2%,
+    rgb(255 255 255 / 0.3) 101.8%
+  );
+}
+.boardui-emotion-swatch {
+  background-color: hsl(var(--swatch-h, 215) var(--swatch-s, 80%) var(--swatch-l, 80%));
+}
+.boardui-scroll-fade-top {
+  background-image: linear-gradient(to bottom, var(--fade-surface-color, var(--color-background-primary-default)), transparent);
+}
+.boardui-scroll-fade-bottom {
+  background-image: linear-gradient(to top, var(--fade-surface-color, var(--color-background-primary-default)), transparent);
+}
+
+/* ── 휴대폰 입력 칸 ──
+ * iOS 는 글자가 16px 보다 작은 칸을 누르면 화면을 확대한다. 키트 원본은 앱 전체 입력 칸을 16px 로 바꾸지만
+ * 기존 업무 화면은 건드리지 않아야 하므로, 키트 글자 단계(text-body-*)를 쓰는 칸에만 건다(NO.1107).
+ */
+@media (max-width: 639px) {
+  [data-wedly-design] :is(input, select, textarea)[class*="text-body-"] {
+    font-size: 16px;
+  }
+}

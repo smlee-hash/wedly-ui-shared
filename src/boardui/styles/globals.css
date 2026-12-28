@@ -1,6 +1,6 @@
-@import "tailwindcss";
-@import "./theme.css";
-@import "./typography.css";
+/* [WEDLY] 가져오기 순서는 src/design/styles.css 가 정한다: @import "tailwindcss"; */
+/* [WEDLY] 가져오기 순서는 src/design/styles.css 가 정한다: @import "./theme.css"; */
+/* [WEDLY] 가져오기 순서는 src/design/styles.css 가 정한다: @import "./typography.css"; */
 
 /* ---------------------------------------------------------------------------
  * Dark mode strategy
@@ -94,7 +94,7 @@ body {
 
 html {
   color-scheme: light;
-  background-color: var(--color-background-full);
+  /* [WEDLY] 바탕색은 body 에만 건다. html 에 걸면 앱이 body 에 준 바탕이 화면 끝까지 번지지 않는다. */
 }
 html.dark {
   color-scheme: dark;
@@ -186,34 +186,18 @@ body {
   }
 }
 
-/* Hide default expand arrow on Safari */
-details summary::-webkit-details-marker {
-  display: none;
-}
-
-/* Hide default number-input spinners */
-input::-webkit-outer-spin-button,
-input::-webkit-inner-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
-}
-input[type="number"] {
-  -moz-appearance: textfield;
-}
-
-/* Hide default search clear button */
-input[type="search"]::-webkit-search-cancel-button {
-  -webkit-appearance: none;
-}
+/* [WEDLY] 펼침 화살표·숫자칸 화살표·검색칸 지우기 단추를 태그 이름만으로 숨기던 규칙은 뺐다.
+ * 이 파일은 앱 전체에 걸리므로 키트를 쓰지 않는 기존 화면의 단추까지 사라진다.
+ * 필요한 부품이 자기 입력칸에 직접 건다(예: dashboard-sidebar 의 검색칸). */
 
 /* iOS Safari auto-zooms the page when a focused form field's font-size is
  * under 16px — our text-body-regular/medium tokens are 14px by design, so
  * bump just the font-size (not the whole token) on small screens instead of
  * changing the design system's type scale. */
 @media (max-width: 639px) {
-  input,
-  select,
-  textarea {
+  [data-boardui-skin] input,
+  [data-boardui-skin] select,
+  [data-boardui-skin] textarea {
     font-size: 16px;
   }
 }

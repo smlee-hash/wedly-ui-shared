@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "note": "NO.1107 이전부터 있던 위반의 동결 목록입니다. 내용이 그대로인 파일만 넘어갑니다. 파일을 고치면 그 파일의 위반을 모두 없애야 합니다. 손으로 더하지 않습니다.",
+  "files": {
+    "src/boardui/components/application/dashboard/stat-cards.tsx": {
+      "sha256": "7ce9fb869e9f2e0c0db632cb5c826911152328c960f28b123152a9667b8b40a2",
+      "rules": {
+        "raw-tailwind-color": 12
+      }
+    },
+    "src/boardui/components/application/docs/component-previews-free.tsx": {
+      "sha256": "6ea977fffc70b1c3f962af0a855b410533adb62d17965e02e9888054aeee584e",
+      "rules": {
+        "raw-tailwind-color": 24
+      }
+    },
+    "src/boardui/components/application/landing/pro-logo-mark.tsx": {
+      "sha256": "f6d060fa1d2c98a64a575e283477b9f1b1685eb97d39dd059f5491a3b4745c5d",
+      "rules": {
+        "raw-hex-color": 1
+      }
+    },
+    "src/boardui/components/application/medical/important-alerts-card.tsx": {
+      "sha256": "3bd16080ac2c53ca660dee3a187996b958048cb3994afb8f5c05ba7bedbf7b8e",
+      "rules": {
+        "raw-tailwind-color": 13
+      }
+    },
+    "src/boardui/components/application/settings/settings-tools.tsx": {
+      "sha256": "e34a9a188ceead6562f4bfa08f12f41d7945db72048995fef095bebf99cacaa1",
+      "rules": {
+        "raw-tailwind-color": 7
+      }
+    },
+    "src/boardui/components/application/templates/pro-prompt-card.tsx": {
+      "sha256": "2a31312ac7de241afed0c01f49fa54b8363e26f3a14139246b732d328d13be9a",
+      "rules": {
+        "raw-hex-color": 2
+      }
+    },
+    "src/boardui/components/base/avatar/avatar.tsx": {
+      "sha256": "802fe5fed1c021d1d3f19ee4e8f18250b9b9a9ed2d3873a6d80f6c8424f53d20",
+      "rules": {
+        "raw-tailwind-color": 6
+      }
+    },
+    "src/boardui/components/base/badges/status-dot.tsx": {
+      "sha256": "01716abfa189677ba084d71b99b2b38a3d93faefbcb666ddafc458cdfea014fc",
+      "rules": {
+        "raw-tailwind-color": 3
+      }
+    },
+    "src/boardui/components/base/notification/notification.tsx": {
+      "sha256": "2c92c10a5ba0006e3fb1e6319eacda8544fef9990729605cb44767653aaf7e0f",
+      "rules": {
+        "raw-tailwind-color": 2
+      }
+    },
+    "src/boardui/components/base/social-button/social-button.tsx": {
+      "sha256": "7c1b9835128db4bf4854fb8da6277996ae5bf5b7d71ee5b4e042adb99ebb4264",
+      "rules": {
+        "raw-tailwind-color": 3
+      }
+    }
+  }
+}

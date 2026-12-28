@@ -1368,7 +1368,7 @@ function SidebarBody({
                   placeholder="Search..."
                   tabIndex={searchActive ? 0 : -1}
                   className={cx(
-                    "min-w-0 bg-transparent text-body-medium tracking-[-0.015em] text-text-primary outline-none placeholder:text-text-tertiary",
+                    "min-w-0 bg-transparent text-body-medium tracking-[-0.015em] text-text-primary outline-none placeholder:text-text-tertiary [&::-webkit-search-cancel-button]:appearance-none",
                     "transition-[width,opacity] duration-200 ease-in-out",
                     searchActive
                       ? "w-full flex-1 opacity-100 delay-100"
@@ -1449,7 +1449,7 @@ function SidebarBody({
                     }
                   }}
                   placeholder="Search navigation…"
-                  className="min-w-0 flex-1 bg-transparent text-body-medium text-text-primary outline-none placeholder:text-text-tertiary"
+                  className="min-w-0 flex-1 bg-transparent text-body-medium text-text-primary outline-none placeholder:text-text-tertiary [&::-webkit-search-cancel-button]:appearance-none"
                 />
                 <CloseButton
                   size="2xs"

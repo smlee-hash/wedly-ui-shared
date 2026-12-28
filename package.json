@@ -1,6 +1,6 @@
 {
   "name": "@wedly/ui-shared",
-  "version": "0.39.28",
+  "version": "0.40.0",
   "description": "WEDLY 하이브·ERP 공용 부품 보관함 — 상세 모달·세부 섹션·표·셀 입력기·페이지 위쪽 컨트롤·공통 모달·레이아웃 등 양쪽 앱이 공유하는 모든 화면 부품을 모음",
   "private": true,
   "type": "module",
@@ -45,6 +45,27 @@
     "./history-scroll": {
       "types": "./src/components/history-scroll.ts",
       "default": "./src/components/history-scroll.ts"
+    },
+    "./design": {
+      "types": "./src/design/index.ts",
+      "default": "./src/design/index.ts"
+    },
+    "./design/provider": {
+      "types": "./src/design/provider.tsx",
+      "default": "./src/design/provider.tsx"
+    },
+    "./design/adapters": {
+      "types": "./src/design/adapters.tsx",
+      "default": "./src/design/adapters.tsx"
+    },
+    "./design/styles.css": "./src/design/styles.css",
+    "./design/ledger": "./src/design/design-ledger.generated.json",
+    "./design/static-checks": "./src/design/static-checks.mjs",
+    "./design/static-gate": "./src/design/static-gate.mjs",
+    "./design/app-gate": "./src/design/app-gate.mjs",
+    "./design/*": {
+      "types": "./src/design/*.ts",
+      "default": "./src/design/*.ts"
     },
     "./boardui": {
       "types": "./src/boardui/index.ts",
@@ -209,46 +230,39 @@
     "README.md"
   ],
   "scripts": {
+    "design:kit": "node src/design/kit-source-gate.mjs",
     "lint": "eslint --pass-on-unpruned-suppressions --quiet",
     "lint:prune": "eslint --prune-suppressions",
     "test": "npm run lint && vitest run --passWithNoTests",
     "typecheck": "tsc --noEmit"
   },
+  "dependencies": {
+    "@internationalized/date": "^3.12.4",
+    "@remixicon/react": "^4.9.0",
+    "@tanstack/react-table": "^8.21.3",
+    "motion": "^12.43.0",
+    "react-aria-components": "^1.23.0",
+    "recharts": "^3.8.0"
+  },
   "peerDependencies": {
-    "@internationalized/date": ">=3.5.0",
-    "@remixicon/react": ">=4.0.0",
-    "@tanstack/react-table": ">=8.0.0",
     "@tanstack/react-virtual": ">=3.0.0",
     "@wedly/detail-modal-shared": "*",
     "clsx": ">=2.0.0",
     "lucide-react": ">=0.400.0",
-    "motion": ">=11.0.0",
     "next": ">=15.0.0",
     "react": ">=18.0.0",
-    "react-aria-components": ">=1.5.0",
     "react-dom": ">=18.0.0",
     "react-icons": ">=5.0.0",
-    "recharts": ">=2.12.0",
     "tailwind-merge": ">=3.0.0",
+    "tailwindcss": ">=4.0.0",
+    "typescript": ">=5.5.0",
     "xlsx": "^0.18.5 || 0.20.3"
   },
   "peerDependenciesMeta": {
-    "@internationalized/date": {
+    "tailwindcss": {
       "optional": true
     },
-    "@remixicon/react": {
-      "optional": true
-    },
-    "@tanstack/react-table": {
-      "optional": true
-    },
-    "motion": {
-      "optional": true
-    },
-    "react-aria-components": {
-      "optional": true
-    },
-    "recharts": {
+    "typescript": {
       "optional": true
     }
   },

@@ -1,52 +1,46 @@
-# WEDLY BoardUI 무료 공용 부품 사용 가이드 (`@wedly/ui-shared/boardui`)
+# 공용 디자인 부품 쓰는 법 (`@wedly/ui-shared/design`)
 
-> 이 패키지는 **공개 저장소**(`smlee-hash/wedly-ui-shared`)에 있으므로 **BoardUI 무료(Free) 90개 항목만** 포함합니다.
-> BoardUI Pro 53개 항목은 비공개 저장소(`wedly-erp/src/boardui-pro/`)에만 보관합니다.
+> 이 꾸러미는 **공개 저장소**에 있다. 그래서 BoardUI **무료(Free) 90개 항목만** 담는다. 유료(Pro) 부품은 ERP 비공개 저장소에만 둔다.
 
-## 1. 스타일 및 한국어 공급자 연결
+화면은 키트 이름이 없는 입구 `@wedly/ui-shared/design`만 쓴다. `@wedly/ui-shared/boardui`는 키트 원본이다. 앱 화면에서 직접 가져오면 디자인 점검(`kit-direct-import`)이 빌드를 막는다.
 
-앱의 루트 CSS(`globals.css`)에 `theme.css` · `typography.css` · `wedly-boardui-theme.css`를 불러온 뒤,
-루트 레이아웃 또는 화면 영역을 `WedlyBoardUiProvider`로 감싸면 `useTemplateCopy()`를 사용하는 BoardUI 부품의 기본 영어 문구가 한국어로 자동 전환됩니다.
+## 1. 앱 루트에 한 번만 연결한다
+
+1. 앱의 `globals.css` 맨 위에 스타일 입구 한 줄을 둔다. 키트 CSS를 따로 불러오거나 복사하지 않는다.
+
+```css
+@import "@wedly/ui-shared/design/styles.css";
+```
+
+2. 루트 `layout.tsx`에 표식과 감싸개를 둔다. 루트는 Server Component로 둔다.
 
 ```tsx
-import { WedlyBoardUiProvider } from "@wedly/ui-shared/boardui";
+import { WedlyDesignProvider } from "@wedly/ui-shared/design";
 
-export function RootShell({ children }: { children: React.ReactNode }) {
-  return <WedlyBoardUiProvider>{children}</WedlyBoardUiProvider>;
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="ko" data-wedly-design="wedly">
+      <body>
+        <WedlyDesignProvider>{children}</WedlyDesignProvider>
+      </body>
+    </html>
+  );
 }
 ```
 
-## 2. 배럴(`@wedly/ui-shared/boardui`)에서 바로 가져다 쓰는 핵심 부품
+감싸개가 한국어 문구와 알림 자리를 함께 넣는다. `<Toaster />`를 따로 두지 않는다. 따로 두면 점검(`extra-toaster`)이 막는다.
+
+## 2. 부품은 역할 주소로 가져온다
 
 ```tsx
-import {
-  DataGrid,
-  DataTableExample,
-  DatePicker,
-  DateRangePicker,
-  ComboBox,
-  ComboBoxItem,
-  NumberField,
-  Toaster,
-  toast,
-  CommandPalette,
-  CommandPaletteItem,
-  StatCards,
-  Button,
-  Counter,
-  Chip,
-  StatusDot,
-  ThemeToggle,
-  WedlyLogoMark,
-  WedlySelectionSummaryBar,
-  formatWedlyCellValue,
-} from "@wedly/ui-shared/boardui";
+import { Button } from "@wedly/ui-shared/design/button";
+import { DataGrid } from "@wedly/ui-shared/design/data-grid";
+import { DateRangePicker } from "@wedly/ui-shared/design/date-range-picker";
+import { toast } from "@wedly/ui-shared/design/toast";
 ```
 
-### 주요 사용 예시
+역할 이름은 `src/design/` 폴더의 파일 이름과 같다. ERP는 같은 역할을 `@/design/<역할>`에서 가져온다.
 
-- **엑셀형 인라인 편집 표 (`DataGrid`)**: `columns`(`text | number | select`), `data`, `onDataChange`를 넘기면 인라인 셀 편집·범위 선택·TSV 복사/붙여넣기·되돌리기(Undo/Redo)·요약(합계/평균/개수)이 동작합니다. 빈 셀 표시는 `formatWedlyCellValue(value)`(`—`)와 함께 사용합니다.
-- **선택 줄 합계 + 일괄 작업 막대 (`WedlySelectionSummaryBar`)**: 표에서 선택한 줄들의 합계와 일괄 작업 버튼을 바로 붙입니다.
-- **기간 선택 (`DateRangePicker`)**: 2개월 달력과 빠른 선택(`Today`, `Last week`, `This month`)을 제공합니다.
-- **진행 → 완료 토스트 (`Toaster` + `toast`)**: 앱 루트에 `<Toaster />`를 한 번 두고 `const id = toast("저장 중...", { duration: Infinity }); toast.update(id, { title: "저장 완료", status: "success", duration: 3200 });`로 전환합니다.
-- **깊은 경로 직접 가져오기**: 무료 90개 모든 부품은 `@wedly/ui-shared/boardui/components/...` 경로로도 직접 가져올 수 있습니다.
+- **표 안에서 바로 고치기 (`DataGrid`)**: `columns`(`text | number | select`), `data`, `onDataChange`를 넘긴다. 칸 고치기·범위 선택·복사와 붙여넣기·되돌리기·요약(합계·평균·개수)이 동작한다.
+- **기간 선택 (`DateRangePicker`)**: 두 달 달력과 빠른 선택 단추가 있다.
+- **진행 알림을 완료 알림으로 바꾸기 (`toast`)**: `const id = toast("저장 중...", { duration: Infinity });` 뒤에 `toast.update(id, { title: "저장 완료", status: "success", duration: 3200 });`를 부른다.
