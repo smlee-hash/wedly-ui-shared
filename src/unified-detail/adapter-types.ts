@@ -408,6 +408,8 @@ export type UnifiedHistoryConfig = {
   foreignWriteHint?: (filterDomain: string, composeDomain: string) => React.ReactNode;
   /** 기록 본문 아래에 앱이 붙이는 줄(UnifiedHistoryTab 의 itemFooter 와 같은 꼴). 안 주면 예전과 같다. */
   itemFooter?: (item: MergedHistoryItem) => React.ReactNode;
+  /** 아래 작성칸을 「기록 추가」 한 줄로 접고 펼 수 있게 한다. 안 주면 예전처럼 늘 펼쳐져 있다. */
+  collapsibleComposer?: boolean;
 };
 
 export interface UnifiedDetailAdapter {
