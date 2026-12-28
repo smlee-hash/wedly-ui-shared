@@ -297,13 +297,13 @@ describe("작성칸 접기 — 앱이 켰을 때", () => {
     Object.defineProperty(list(), "scrollHeight", { configurable: true, get: () => 900 });
     Object.defineProperty(list(), "clientHeight", { configurable: true, get: () => height });
     Object.defineProperty(list(), "scrollTop", { configurable: true, get: () => top, set: (v: number) => (top = v) });
-    top = 450; // 맨 아래(550)에서 100px 위 — 「올려 읽는 중」
+    top = 380; // 맨 아래(550)에서 170px 위 — 「올려 읽는 중」
     await act(async () => {
       list().dispatchEvent(new Event("scroll"));
     });
-    height = 500; // 접으면 목록이 커져 끝(900 = 400 + 500)이 가까워진다 — 이때 브라우저는 scroll 을 알리지 않는다
+    height = 500; // 접으면 목록이 커져 끝(400)까지 20px 만 남는다 — 자리는 그대로라 브라우저는 scroll 을 알리지 않는다
     await click(closeButton()!);
-    expect(top).toBe(450);
+    expect(top).toBe(380);
     height = 350;
     await click(openButton()!);
     expect(top).toBe(900);
@@ -319,6 +319,39 @@ describe("작성칸 접기 — 앱이 켰을 때", () => {
 });
 
 describe("같은 파일의 남은 결함", () => {
+  it("올려 읽다가 화면이 잠시 숨어도(좁은 화면의 다른 탭), 돌아온 뒤 새로고침에 맨 아래로 끌려가지 않는다", async () => {
+    let list1: UnifiedComment[] = [{ id: "a1", name: "배보라", text: "첫 글", createdAt: "2026-12-02T01:00:00.000Z", source: "erp" }];
+    adapter = { ...adapter, fetch: async () => ({ comments: [...list1] }) };
+    vi.useFakeTimers();
+    try {
+      await render({ pollingIntervalMs: 1000 });
+      let top = 0;
+      let hidden = false;
+      Object.defineProperty(list(), "scrollHeight", { configurable: true, get: () => (hidden ? 0 : 2000) });
+      Object.defineProperty(list(), "clientHeight", { configurable: true, get: () => (hidden ? 0 : 400) });
+      // 숨은 칸은 자리를 0으로 답하고 바꾸는 말도 듣지 않는다 — 다시 보이면 브라우저가 옛 자리를 되돌린다.
+      Object.defineProperty(list(), "scrollTop", { configurable: true, get: () => (hidden ? 0 : top), set: (v: number) => { if (!hidden) top = v; } });
+      top = 300;
+      await act(async () => {
+        list().dispatchEvent(new Event("scroll"));
+      });
+      const poll = async (text: string) => {
+        list1 = [...list1, { ...list1[0], id: `a${list1.length + 1}`, text }];
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1100);
+        });
+        expect(list().textContent).toContain(text);
+      };
+      hidden = true;
+      await poll("숨은 동안 온 글");
+      hidden = false;
+      await poll("돌아온 뒤 온 글");
+      expect(top).toBe(300);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("「등록」이 같은 순간 두 번 불려도 한 번만 저장한다", async () => {
     let submit: (() => Promise<boolean>) | null = null;
     await render({

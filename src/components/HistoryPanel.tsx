@@ -1057,6 +1057,8 @@ export function HistoryPanel({
   const forceScrollRef = useRef(true);
   /** 목록이 같은 배열이어도 맨 아래로 내리는 효과를 다시 돌리는 신호(저장 뒤 같은 배열이 돌아오는 연결용). */
   const [scrollTick, setScrollTick] = useState(0);
+  /** 방금 작성칸을 접거나 폈다 — 목록 높이가 바뀌었으니 맨 아래에 붙어 있는지 한 번 다시 잰다. */
+  const composerResizedRef = useRef(false);
   useEffect(() => {
     void companySwitchSeq;
     forceScrollRef.current = true; // 다른 사업장 = 처음 여는 것과 같다(이 효과가 아래 효과보다 먼저 선언돼야 한다)
@@ -1078,10 +1080,12 @@ export function HistoryPanel({
         el.scrollTop = el.scrollHeight;
       }
       stuckRef.current = true;
-    } else if (!outer) {
+    } else if (composerResizedRef.current && !outer) {
       // 작성칸을 접어 목록이 커지면 자리를 옮기지 않아도 맨 아래가 보일 수 있다 — 이때는 scroll 이 오지 않으므로 여기서 다시 잰다.
+      // ★새 글이 올 때마다 재면 안 된다: 숨은 칸은 높이가 0이라 「맨 아래」로 나와, 다시 볼 때 읽던 자리에서 끌려간다.
       stuckRef.current = isNearBottom(el);
     }
+    composerResizedRef.current = false;
     forceScrollRef.current = false;
     if (!outer) return;
     const handleOuterScroll = () => {
@@ -1092,6 +1096,7 @@ export function HistoryPanel({
   }, [comments, loading, activeCategory, scrollTick]);
   const toggleComposer = (open: boolean) => {
     composerToggledRef.current = true;
+    composerResizedRef.current = true;
     setComposerOpen(open);
     setInputTall(open); // 펼치면 바로 입력칸에 초점이 간다 — 커진 높이까지 한 번에 그려야 아래 스크롤이 맞는다
     setScrollTick((t) => t + 1); // 목록 높이가 바뀐다 — 맨 아래를 보던 중이면 마지막 기록이 가려지지 않게 다시 내린다
