@@ -5,12 +5,12 @@
 
 "use client";
 
-import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, type ReactNode } from "react";
+import { useState, useRef, useEffect, useId, useLayoutEffect, useCallback, useMemo, type ReactNode } from "react";
 import { cn } from "../lib/cn";
 import { useAutoResizeTextarea } from "../hooks/useAutoResizeTextarea";
 import { timeAgo as defaultTimeAgo } from "../lib/utils";
 import { selfHostedFileUrl } from "../lib/self-hosted-file-url";
-import { AlertTriangle, RotateCw } from "lucide-react";
+import { AlertTriangle, ChevronDown, Plus, RotateCw } from "lucide-react";
 import { saveFailureMessage, loadFailureMessage } from "../lib/persist-failure";
 import { readDraft, writeDraft, clearDraft, shouldRestoreDraft, isDraftExpired } from "../lib/history-draft";
 import {
@@ -83,6 +83,16 @@ export const CATEGORY_TABS_FALLBACK: { id: ActiveTab; label: string; activeColor
 ];
 
 export const CATEGORY_TAB_KEY = "wedly-hive-history-category-last";
+/** 접을 수 있는 작성칸(collapsibleComposer)을 마지막에 펼쳐 두었나 — 「1」 펼침, 「0」 접힘, 없으면 접힘. */
+export const COMPOSER_OPEN_KEY = "wedly-history-composer-open";
+const readComposerOpen = (): boolean => {
+  if (typeof window === "undefined") return false;
+  try {
+    return localStorage.getItem(COMPOSER_OPEN_KEY) === "1";
+  } catch {
+    return false; // 브라우저가 저장을 막으면 기억 없이 접힌 채 시작한다
+  }
+};
 
 // ---------------------------------------------------------------------------
 // Adapter types (R2)
@@ -208,6 +218,7 @@ export function HistoryPanel({
   readOnlyNotice,
   editResetKey,
   listMinHeight,
+  collapsibleComposer = false,
 }: {
   /** 공유 링크 URL 생성에 사용 (선택). shareEnabled=true 일 때만 필요. */
   pageId?: string;
@@ -303,6 +314,12 @@ export function HistoryPanel({
    * 그만큼 모자라면 작성칸 아래 앱 칸(composerExtra)이 스스로 스크롤된다. 안 넘기면 지금 그대로.
    */
   listMinHeight?: string;
+  /**
+   * 작성칸(기록할 곳·입력칸·앱 칸)을 접고 펼 수 있게 한다(노션 42f7b6a9). 접으면 「기록 추가」 한 줄만 남고 목록이 그만큼 커진다.
+   * 처음은 접힘이고 마지막에 고른 상태를 이 브라우저가 기억한다. 접어도 화면에서만 숨길 뿐이라 쓰던 글·이미지·앱 칸 상태가 남는다.
+   * 안 넘기면 지금처럼 늘 펼쳐져 있다(다른 앱의 화면은 그대로).
+   */
+  collapsibleComposer?: boolean;
 }) {
   // helper — relative time (R6)
   const tf = timeFormatter ?? defaultTimeAgo;
@@ -409,6 +426,8 @@ export function HistoryPanel({
   const readEpochRef = useRef(0);
   // 등록 요청이 진행 중인 열쇠 — 전송 도중 기록할 곳을 바꿔도 전송 중인 글이 새 분야로 옮겨지거나 새 분야 글을 지우지 않게 한다.
   const sendingKeyRef = useRef<string | undefined>(undefined);
+  /** 등록이 진행 중인가 — 같은 순간 두 번째 등록을 막는다. */
+  const sendLockRef = useRef(false);
   // 등록·수정·삭제가 서버에 성공한 횟수 — 그보다 먼저 출발한 읽기 결과를 버리는 데 쓴다(fetchComments).
   const writeSeqRef = useRef(0);
   // 현재 살아 있는 최신 읽기 번호 — 더 새 읽기가 출발하거나 언마운트·어댑터 교체가 일어나면 옛 읽기는 상태와 재읽기를 건드리지 않는다.
@@ -448,7 +467,15 @@ export function HistoryPanel({
   const lastSeedSigRef = useRef(seedSig);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const editTextareaRef = useRef<HTMLTextAreaElement>(null);
-  useAutoResizeTextarea(textareaRef, draft);
+  // 작성칸 접기 — 켜지 않은 앱은 composerCollapsed 가 늘 거짓이라 지금 화면 그대로다.
+  const composerId = useId();
+  const [composerOpen, setComposerOpen] = useState(readComposerOpen);
+  const composerCollapsed = collapsibleComposer && !composerOpen;
+  const composerOpenButtonRef = useRef<HTMLButtonElement>(null);
+  /** 사람이 방금 접거나 폈나 — 기억해서 펼쳐진 채 열릴 때는 초점을 옮기지 않는다. */
+  const composerToggledRef = useRef(false);
+  // 접힌 동안은 입력칸을 잴 수 없어, 펼칠 때 높이를 다시 잰다.
+  useAutoResizeTextarea(textareaRef, draft, undefined, composerCollapsed);
   useAutoResizeTextarea(editTextareaRef, editDraft);
   // 입력칸은 평소 2줄, 누르면 96px(노션 43a7b6a9). 초점이 빠지는 순간 바로 줄이면 누르던 단추(「등록」·통화 예약 칸·작성칸 아래 칸)가
   // mousedown 과 mouseup 사이에 위로 밀려 mouseup 이 단추 밖에 떨어지고 클릭이 사라진다(글이 저장되지 않는다).
@@ -520,6 +547,13 @@ export function HistoryPanel({
     },
     [settleInputHeightLater],
   );
+  // 누른 단추가 화면에서 사라지므로 초점을 이어 준다 — 펼치면 입력칸, 접으면 「기록 추가」.
+  useLayoutEffect(() => {
+    if (!composerToggledRef.current) return;
+    composerToggledRef.current = false;
+    if (composerCollapsed) composerOpenButtonRef.current?.focus();
+    else textareaRef.current?.focus();
+  }, [composerCollapsed]);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   // R9 — image paste state
@@ -1023,6 +1057,8 @@ export function HistoryPanel({
   const forceScrollRef = useRef(true);
   /** 목록이 같은 배열이어도 맨 아래로 내리는 효과를 다시 돌리는 신호(저장 뒤 같은 배열이 돌아오는 연결용). */
   const [scrollTick, setScrollTick] = useState(0);
+  /** 방금 작성칸을 접거나 폈다 — 목록 높이가 바뀌었으니 맨 아래에 붙어 있는지 한 번 다시 잰다. */
+  const composerResizedRef = useRef(false);
   useEffect(() => {
     void companySwitchSeq;
     forceScrollRef.current = true; // 다른 사업장 = 처음 여는 것과 같다(이 효과가 아래 효과보다 먼저 선언돼야 한다)
@@ -1044,7 +1080,12 @@ export function HistoryPanel({
         el.scrollTop = el.scrollHeight;
       }
       stuckRef.current = true;
+    } else if (composerResizedRef.current && !outer) {
+      // 작성칸을 접어 목록이 커지면 자리를 옮기지 않아도 맨 아래가 보일 수 있다 — 이때는 scroll 이 오지 않으므로 여기서 다시 잰다.
+      // ★새 글이 올 때마다 재면 안 된다: 숨은 칸은 높이가 0이라 「맨 아래」로 나와, 다시 볼 때 읽던 자리에서 끌려간다.
+      stuckRef.current = isNearBottom(el);
     }
+    composerResizedRef.current = false;
     forceScrollRef.current = false;
     if (!outer) return;
     const handleOuterScroll = () => {
@@ -1053,6 +1094,18 @@ export function HistoryPanel({
     outer.addEventListener("scroll", handleOuterScroll, { passive: true });
     return () => outer.removeEventListener("scroll", handleOuterScroll);
   }, [comments, loading, activeCategory, scrollTick]);
+  const toggleComposer = (open: boolean) => {
+    composerToggledRef.current = true;
+    composerResizedRef.current = true;
+    setComposerOpen(open);
+    setInputTall(open); // 펼치면 바로 입력칸에 초점이 간다 — 커진 높이까지 한 번에 그려야 아래 스크롤이 맞는다
+    setScrollTick((t) => t + 1); // 목록 높이가 바뀐다 — 맨 아래를 보던 중이면 마지막 기록이 가려지지 않게 다시 내린다
+    try {
+      localStorage.setItem(COMPOSER_OPEN_KEY, open ? "1" : "0");
+    } catch {
+      /* 저장이 막힌 브라우저 — 이번 창에서만 접고 편다 */
+    }
+  };
   const handleListScroll = useCallback(() => {
     const el = listRef.current;
     if (el) stuckRef.current = isNearBottom(el);
@@ -1100,6 +1153,9 @@ export function HistoryPanel({
     const hasText = draft.trim().length > 0;
     const hasImages = enableImagePaste && pastedImages.length > 0;
     if ((!hasText && !hasImages) || sending || uploading || locked || draftChecking) return false;
+    // sending 은 다시 그린 뒤에야 바뀐다 — 같은 순간 두 번 불리면 둘 다 저장되므로 바로 잠근다.
+    if (sendLockRef.current) return false;
+    sendLockRef.current = true;
     const sendKey = draftKeyRef.current;
     const sendEpoch = readEpochRef.current;
     sendingKeyRef.current = sendKey;
@@ -1183,6 +1239,7 @@ export function HistoryPanel({
       return false;
     } finally {
       if (sendingKeyRef.current === sendKey) sendingKeyRef.current = undefined;
+      sendLockRef.current = false;
       setSending(false);
       setUploading(false);
     }
@@ -1547,7 +1604,8 @@ export function HistoryPanel({
             // 합친 히스토리(itemBadges 가 있을 때)만 수정·삭제를 시안대로 흐리게 늘 보이게 한다.
             const integrated = itemBadges !== undefined;
             // 수정·삭제 단추 조각 — 합친 히스토리에서는 흐린 묶음, 그 밖에서는 공유와 같은 묶음에 들어간다.
-            const editDeleteButtons = !locked && canEditOrDelete(c) && (canModifyItem ? canModifyItem(c) : true) && editingCommentId !== c.id ? (
+            const canModifyHere = !locked && canEditOrDelete(c) && (canModifyItem ? canModifyItem(c) : true);
+            const editDeleteButtons = canModifyHere && editingCommentId !== c.id ? (
               <>
                 <button
                   onClick={() => startEdit(c)}
@@ -1628,7 +1686,8 @@ export function HistoryPanel({
                   {sourceBadge.isForeign(c.source) && (
                     <span
                       className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-wedly-bg-gray text-wedly-t2 border border-wedly-bd"
-                      title={`${sourceBadge.label}에서 작성된 기록입니다. 여기서는 읽기 전용입니다.`}
+                      // 관리자처럼 여기서도 고칠 수 있는 기록에는 「읽기 전용」이라고 적지 않는다.
+                      title={`${sourceBadge.label}에서 작성된 기록입니다.${canModifyHere ? "" : " 여기서는 읽기 전용입니다."}`}
                     >
                       {sourceBadge.label}
                     </span>
@@ -1756,18 +1815,60 @@ export function HistoryPanel({
         </div>
       )}
 
+      {/* 접힌 작성칸 자리의 한 줄 — 쓰던 글·이미지가 있으면 남아 있다고 알린다(노션 42f7b6a9). */}
+      {!locked && composerCollapsed && (
+        <div className="shrink-0 border-t border-wedly-bd/60 px-4 py-2">
+          <button
+            ref={composerOpenButtonRef}
+            type="button"
+            aria-expanded={false}
+            aria-controls={composerId}
+            onClick={() => toggleComposer(true)}
+            data-history-composer-open=""
+            className="flex h-9 w-full items-center gap-1.5 rounded-lg border border-wedly-bd bg-white px-3 text-left text-[13px] font-medium text-wedly-t1 outline-none transition-colors hover:bg-wedly-bg-gray focus-visible:border-wedly-accent focus-visible:ring-2 focus-visible:ring-wedly-accent/20"
+          >
+            <Plus aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-wedly-accent" />
+            <span className="shrink-0">기록 추가</span>
+            {draft.trim() && (
+              <span className="min-w-0 truncate text-[12px] font-normal text-wedly-t2">쓰던 글: {draft.trim()}</span>
+            )}
+            {pastedImages.length > 0 && (
+              <span className="shrink-0 text-[12px] font-normal text-wedly-t2">이미지 {pastedImages.length}장</span>
+            )}
+          </button>
+        </div>
+      )}
       {/* Composer — readOnly(보기전용)이면 작성칸 숨김 (노션 3867b6a9·하이브 정부지원금) */}
       {/* 작성칸은 줄어들 수 있다(min-h-0) — 자리가 모자라면 아래 앱 칸(composerExtra)부터 스크롤되고 입력칸 줄은 그대로다(노션 43a7b6a9). */}
       {/* 그래도 모자라면(낮은 화면·긴 글·이미지) 작성칸 전체가 스크롤된다 — 「등록」 단추가 창 밖으로 잘리지 않게. */}
       {!locked && (
       <div
         ref={composerRef}
-        className="flex min-h-0 flex-col overflow-y-auto border-t border-wedly-bd/60 px-4 py-3"
+        id={collapsibleComposer ? composerId : undefined}
+        // 접을 때는 지우지 않고 숨기기만 한다 — 쓰던 글·이미지와 앱 칸(통화 예약)의 상태가 남아야 한다.
+        className={composerCollapsed ? "hidden" : "flex min-h-0 flex-col overflow-y-auto border-t border-wedly-bd/60 px-4 py-3"}
         data-history-composer=""
         onBlur={handleComposerBlur}
       >
         {/* 합친 히스토리의 「기록할 곳」 고르기 줄 — 작성칸 맨 위(붙여넣은 이미지·입력칸보다 위) */}
-        {composerTop !== null && composerTop !== undefined && (
+        {collapsibleComposer ? (
+          <div className="mb-2 flex shrink-0 items-start justify-end gap-2">
+            {composerTop !== null && composerTop !== undefined && (
+              <div className="min-w-0 flex-1" data-history-composer-top="">{composerTop}</div>
+            )}
+            <button
+              type="button"
+              aria-expanded
+              aria-controls={composerId}
+              onClick={() => toggleComposer(false)}
+              data-history-composer-close=""
+              className="inline-flex h-[30px] shrink-0 items-center gap-1 rounded-full px-2.5 text-[12px] font-medium text-wedly-t2 outline-none transition-colors hover:bg-wedly-bg-gray hover:text-wedly-t1 focus-visible:ring-2 focus-visible:ring-wedly-accent/20"
+            >
+              <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
+              접기
+            </button>
+          </div>
+        ) : composerTop !== null && composerTop !== undefined && (
           <div className="mb-2 shrink-0" data-history-composer-top="">{composerTop}</div>
         )}
         {draftChecking && draftCheckDeferred && !shownLoadError && (
@@ -1857,7 +1958,8 @@ export function HistoryPanel({
           />
           {composerActions ? (
             // 앱 단추(예: ERP 「☎ 예약」) — 「등록」 왼쪽, 같은 아래 줄에 붙인다.
-            <div className="flex shrink-0 items-end gap-2 self-end" data-history-composer-actions="">
+            // 앱이 아무것도 그리지 않으면 빈 자리(간격 8px)를 남기지 않는다.
+            <div className="flex shrink-0 items-end gap-2 self-end empty:hidden" data-history-composer-actions="">
               {composerActions({
                 draft,
                 busy: sending || uploading || draftChecking,
