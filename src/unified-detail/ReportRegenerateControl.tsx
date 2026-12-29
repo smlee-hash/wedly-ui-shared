@@ -42,6 +42,8 @@ const POLL_INTERVAL_MS = 5000;
 
 const LOAD_FAILED_MESSAGE = "남은 횟수를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.";
 const START_FAILED_MESSAGE = "다시 만들기를 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.";
+/** 앱이 세금 체납으로 만들지 않은 사유에 붙이는 앞머리. */
+const TAX_STOP_PREFIX = "세금 체납: ";
 
 /** 기본정보 칸이 「리포트」 칸인지 — 칸 이름 또는 키가 정확히 「리포트」일 때. (택스봇 자동 리포트 칸 등 다른 파일 칸은 아님) */
 export function isReportRegenerateColumn(col: { key: string; label: string }): boolean {
@@ -349,7 +351,12 @@ export function ReportRegenFeedback({ state }: { state: ReportRegenerateState })
   const { status, loading, running, runningText, limitReached, error, result, showLogs, loadStatus } = state;
   const checklistChanged = status?.checklistChanged === true && running == null;
   // 성공했어도 읽지 못한 서류가 있으면 앱이 reason 에 적어 준다 — 창을 다시 열어도 보이게 마지막 기록에서 읽는다.
-  const lastNotice = running == null && status?.last?.status === "success" ? status.last.reason : null;
+  // 세금 체납으로 만들지 않은 업체도 마찬가지다 — 확인하고 요청할 일이 남아 있어 창을 열 때부터 보인다(방금 끝나 빨간 상자로 보이는 동안은 빼고).
+  const last = running == null ? status?.last : null;
+  const lastNotice =
+    last?.status === "success" || (last?.status === "failed" && result == null && last.reason?.startsWith(TAX_STOP_PREFIX))
+      ? last.reason
+      : null;
   const hasAny =
     checklistChanged ||
     Boolean(runningText) ||

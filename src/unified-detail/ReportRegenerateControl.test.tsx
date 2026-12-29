@@ -374,6 +374,47 @@ describe("ReportRegenerateControl — 끝남 전환", () => {
     });
   });
 
+  describe("세금 체납으로 만들지 않은 업체일 때", () => {
+    const STOP =
+      "세금 체납: 홈택스 납부할세액에 체납이 2건 있어 리포트를 만들 수 없습니다. 대표자에게 세금 체납 여부를 확인해 주세요.";
+    const last = { id: "run-1", status: "failed" as const, reason: STOP, finishedAt: NOW.toISOString() };
+    const count = (view: { text: () => string }) => view.text().split(STOP).length - 1;
+
+    it("창을 열 때부터 안내를 띄우고, 확인 뒤 다시 만들 수 있게 단추는 잠그지 않는다", async () => {
+      const view = await mount({ load: vi.fn(async () => makeStatus({ last })), start: vi.fn() });
+      expect(count(view)).toBe(1);
+      expect(view.button().disabled).toBe(false);
+    });
+
+    it("방금 체납으로 끝난 순간에는 같은 안내를 두 번 띄우지 않는다", async () => {
+      const load = vi
+        .fn<RegenAdapter["load"]>()
+        .mockResolvedValueOnce(makeStatus({ running: runningOf(NOW.toISOString()) }))
+        .mockResolvedValue(makeStatus({ last }));
+      const view = await mount({ load, start: vi.fn() });
+      expect(count(view)).toBe(0);
+
+      await flush(5000);
+
+      expect(count(view)).toBe(1);
+      expect(view.container.querySelector('[role="alert"]')?.textContent).toContain(STOP);
+    });
+
+    it("다시 만드는 동안과 그 뒤 성공했을 때는 숨긴다", async () => {
+      const again = await mount({
+        load: vi.fn(async () => makeStatus({ last, running: runningOf(NOW.toISOString()) })),
+        start: vi.fn(),
+      });
+      expect(count(again)).toBe(0);
+
+      const done = await mount({
+        load: vi.fn(async () => makeStatus({ last: { ...last, status: "success", reason: null } })),
+        start: vi.fn(),
+      });
+      expect(count(done)).toBe(0);
+    });
+  });
+
   it("단추로 시작 → 진행 중 반영 → 끝남까지 이어지고 onSaved 는 한 번이다", async () => {
     const onSaved = vi.fn();
     const started = makeStatus({ used: 1, remaining: 1, running: runningOf(NOW.toISOString(), "파일 모으는 중") });
