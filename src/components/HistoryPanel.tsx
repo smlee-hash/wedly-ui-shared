@@ -39,6 +39,15 @@ const ACTION_REVEAL_GROUP = "inline-flex items-center gap-1 opacity-0 group-hove
 /** 합친 히스토리의 수정·삭제 묶음: 시안대로 평소 흐리게(0.35) 늘 보이고, 올리거나 초점이 오면 선명하게 보인다. */
 const DIM_ACTION_GROUP = "inline-flex items-center gap-1 opacity-[0.35] group-hover/comment:opacity-100 focus-within:opacity-100 transition";
 
+/** 히스토리에 있던 계정을 ERP 고객 계정 금고로 옮긴 자리에 남긴 글자 — 노란 바탕으로 보인다. */
+const VAULT_MOVED_MARK = "(금고로 옮김)";
+
+function renderPlainLine(line: string): ReactNode {
+  return line.split(VAULT_MOVED_MARK).flatMap((piece, i) =>
+    i === 0 ? [piece] : [<span key={i} data-vault-moved className="rounded bg-wedly-bg-yellow px-1">{VAULT_MOVED_MARK}</span>, piece],
+  );
+}
+
 /** 녹음·대화 기록 링크 한 개 — 본문 줄과 정리 카드 위쪽 링크 줄이 같은 모양을 쓴다(NO.811). */
 function renderCallLink(link: CallLink, key: number) {
   return (
@@ -1591,7 +1600,7 @@ export function HistoryPanel({
                   </span>
                 );
               }
-              return <span key={pi}>{part.value}{tail}</span>;
+              return <span key={pi}>{renderPlainLine(part.value)}{tail}</span>;
             });
             // 정리본 카드는 원본을 접어 두므로, 통화 링크만 따로 모아 카드 위쪽에 바로 보이게 한다(NO.811).
             const recapCallLinks = hasRenderableRecap(c)
