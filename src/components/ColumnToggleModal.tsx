@@ -76,6 +76,8 @@ type Props<TCol extends ColumnToggleColumn> = {
     }[];
     onToggle: (areaKey: string, kind: string, fieldKey: string, next: boolean) => void;
     busyKey?: string | null;
+    // 이 묶음에서만 켜고 끄는 칸의 표 칸 key — 일반 칸 목록과 표시 순서의 「숨기기」에서 뺀다(순서 ▲▼ 는 남긴다).
+    listOmitKeys?: readonly string[];
   };
   // ── 공통/그외 구분 (선택) ──
   // 주어지면 목록을 "공통 칸(상세창 기본정보)" / "그 외 칸" 두 섹션으로 나눠 렌더.
@@ -173,7 +175,14 @@ export function ColumnToggleModal<TCol extends ColumnToggleColumn>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, requireSave, allKeysSig]);
 
-  const draftVisibleSet = requireSave ? new Set(draft.visible) : null;
+  // 일반 칸 목록에서 뺀 칸은 이 창의 초안으로 켜고 끄지 않는다 — 항상 지금 화면 값을 따른다.
+  // (창을 연 채 「차수 칸」에서 바꾼 것을 '저장'이 열 때의 값으로 되돌리지 않게.)
+  const omitSet = new Set(tierExpose?.listOmitKeys);
+  const visibleOf = (d: ColumnDraft) => [
+    ...d.visible.filter((k) => !omitSet.has(k)),
+    ...d.order.filter((k) => omitSet.has(k) && isColumnVisible(k)),
+  ];
+  const draftVisibleSet = requireSave ? new Set(visibleOf(draft)) : null;
   // 표시 여부/토글 — 저장 방식이면 초안만, 아니면 부모 즉시 반영.
   const columnVisible = (key: string) =>
     requireSave ? draftVisibleSet!.has(key) : isColumnVisible(key);
@@ -185,7 +194,7 @@ export function ColumnToggleModal<TCol extends ColumnToggleColumn>({
     }
   };
   const moveOrder = (key: string, dir: -1 | 1) => {
-    setDraft((prev) => ({ ...prev, order: moveVisibleInOrder(prev.order, prev.visible, key, dir) }));
+    setDraft((prev) => ({ ...prev, order: moveVisibleInOrder(prev.order, visibleOf(prev), key, dir) }));
   };
   const labelOfKey = (key: string) => {
     const col = allColumns.find((c) => c.key === key);
@@ -196,14 +205,15 @@ export function ColumnToggleModal<TCol extends ColumnToggleColumn>({
 
   if (!open) return null;
   const q = search.trim().toLowerCase();
+  const listCols = allColumns.filter((c) => !omitSet.has(c.key));
   const visibleCols = q
-    ? allColumns.filter(
+    ? listCols.filter(
         (c) =>
           getColLabel(c).toLowerCase().includes(q) ||
           c.key.toLowerCase().includes(q) ||
           (commonLabelByKey?.[c.key] ?? "").toLowerCase().includes(q),
       )
-    : allColumns;
+    : listCols;
   const TYPE_OPTS = typeOptions ?? DEFAULT_COLUMN_TYPE_OPTIONS;
   const canEdit = (col: TCol) => (canEditColumn ? canEditColumn(col) : col.key.startsWith("custom_"));
   const canType = (col: TCol) => (canChangeType ? canChangeType(col) : false);
@@ -550,15 +560,17 @@ export function ColumnToggleModal<TCol extends ColumnToggleColumn>({
                     >
                       ▼
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onToggle(k)}
-                      className="text-wedly-red ml-0.5 leading-none"
-                      title="숨기기"
-                      aria-label="숨기기"
-                    >
-                      ×
-                    </button>
+                    {!omitSet.has(k) && (
+                      <button
+                        type="button"
+                        onClick={() => onToggle(k)}
+                        className="text-wedly-red ml-0.5 leading-none"
+                        title="숨기기"
+                        aria-label="숨기기"
+                      >
+                        ×
+                      </button>
+                    )}
                   </span>
                 ))}
               </div>
@@ -571,7 +583,7 @@ export function ColumnToggleModal<TCol extends ColumnToggleColumn>({
           <div className="px-5 py-3 border-t border-wedly-bd/60 flex gap-2">
             <button
               onClick={() => {
-                onCommit?.(commitPayload(draft));
+                onCommit?.(commitPayload({ order: draft.order, visible: visibleOf(draft) }));
                 onClose();
               }}
               className="flex-1 py-2 text-[13px] font-medium text-white bg-wedly-accent rounded-lg hover:opacity-90 transition-opacity"

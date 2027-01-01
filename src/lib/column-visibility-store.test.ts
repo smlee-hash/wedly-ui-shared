@@ -108,9 +108,56 @@ describe("앱별 칸 숨김 — 매끄러운 즉시 반영(낙관적 저장)", (
     const p = saveHiddenBasicColumns([]); // 모두 보이게 시도하지만 실패할 것
     expect(seen[seen.length - 1]).toEqual([]); // 낙관적으로 잠깐 [] 반영
     calls[0].fail(); // 서버 실패
-    await p;
+    await expect(p).rejects.toThrow(); // 부르는 화면이 실패를 안내할 수 있게 던진다
     expect(getCachedHiddenBasicColumns()).toEqual(["연락처"]); // 직전 값으로 복구
     expect(seen[seen.length - 1]).toEqual(["연락처"]); // 화면도 복구 알림 받음
     unsub();
+  });
+
+  it("연달아 저장한 것이 모두 실패하면 서버에 저장된 값으로 되돌린다 (저장 안 된 첫 값이 남지 않는다)", async () => {
+    global.fetch = mockFetchReturning(["연락처"]);
+    await saveHiddenBasicColumns(["연락처"]);
+    const { fn, calls } = deferredFetch();
+    global.fetch = fn;
+    const p1 = saveHiddenBasicColumns(["연락처", "A"]);
+    const p2 = saveHiddenBasicColumns(["연락처", "A", "B"]);
+    calls[0].fail();
+    calls[1].fail();
+    await expect(p1).rejects.toThrow();
+    await expect(p2).rejects.toThrow();
+    expect(getCachedHiddenBasicColumns()).toEqual(["연락처"]);
+  });
+
+  it("강제 새로고침에 실패하면 앞 값을 지킨다", async () => {
+    global.fetch = mockFetchReturning(["연락처"]);
+    await saveHiddenBasicColumns(["연락처"]);
+    global.fetch = vi.fn(async () => ({ ok: false, status: 500, json: async () => null })) as unknown as typeof fetch;
+    await expect(refreshHiddenBasicColumns()).resolves.toEqual(["연락처"]);
+    expect(getCachedHiddenBasicColumns()).toEqual(["연락처"]);
+  });
+
+  it("저장보다 먼저 시작한 읽기가 늦게 와도 새 값을 덮지 않는다", async () => {
+    let answer: (v: unknown) => void = () => {};
+    global.fetch = vi.fn(() => new Promise((r) => { answer = r; })) as unknown as typeof fetch;
+    const reading = refreshHiddenBasicColumns();
+    global.fetch = mockFetchReturning(["새 값"]);
+    await saveHiddenBasicColumns(["새 값"]);
+    answer({ ok: true, json: async () => ({ success: true, data: { hidden: ["옛 값"] } }) });
+    await reading;
+    expect(getCachedHiddenBasicColumns()).toEqual(["새 값"]);
+  });
+
+  it("뒤 저장이 먼저 실패하고 앞 저장이 늦게 성공하면 서버에 저장된 앞 값을 보여 준다", async () => {
+    global.fetch = mockFetchReturning(["연락처"]);
+    await saveHiddenBasicColumns(["연락처"]);
+    const { fn, calls } = deferredFetch();
+    global.fetch = fn;
+    const p1 = saveHiddenBasicColumns(["연락처", "A"]);
+    const p2 = saveHiddenBasicColumns(["연락처", "A", "B"]);
+    calls[1].fail();
+    await expect(p2).rejects.toThrow();
+    calls[0].resolve(["연락처", "A"]);
+    await p1;
+    expect(getCachedHiddenBasicColumns()).toEqual(["연락처", "A"]);
   });
 });

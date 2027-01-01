@@ -7,15 +7,15 @@
 // 공통/커스텀 판정은 상세창 배지와 "똑같은 기준"(isCommonBasicLabel)을 써서 항상 일치한다.
 // - 직접 추가 컬럼(def): scope 를 바꿔 저장 → 서버가 공통 인식(override)에 동기화 → override 다시 불러옴.
 // - 표준·앱기본 컬럼: override(extra/excluded)를 직접 바꿔 저장.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_COMMON_BASIC_LABELS,
   isCommonBasicLabel,
   PROTECTED_FROM_HIDE,
   type CommonFieldOverride,
 } from "./sections";
-import { fetchCommonFieldsOverride, refreshCommonFieldsOverride, saveCommonFieldsOverride } from "../lib/common-fields-store";
-import { fetchHiddenBasicColumns, saveHiddenBasicColumns } from "../lib/column-visibility-store";
+import { loadCommonFieldsOverride, saveCommonFieldsOverride } from "../lib/common-fields-store";
+import { getCachedHiddenBasicColumns, loadHiddenBasicColumns, saveHiddenBasicColumns } from "../lib/column-visibility-store";
 import {
   BASIC_COL_TYPE_CHOICES,
   isChoiceType,
@@ -166,6 +166,12 @@ export function CommonFieldsAdmin({
   const [override, setOverride] = useState<CommonFieldOverride>({ extra: [], excluded: [] });
   const [hidden, setHidden] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  // 셋 중 하나라도 못 읽으면 잠근다 — 빈 설정 위에서 저장하면 기존 설정이 사라진다.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadSeq, setLoadSeq] = useState(0);
+  // 부르는 쪽이 그릴 때마다 새 함수를 넘긴다 — 처음 열 때와 「다시 불러오기」 때만 읽어, 저장 중 옛 값이 덮이지 않게 한다.
+  const loadDefsRef = useRef(loadDefs);
+  useEffect(() => { loadDefsRef.current = loadDefs; }, [loadDefs]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -183,19 +189,21 @@ export function CommonFieldsAdmin({
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([
-      fetchCommonFieldsOverride(),
-      fetchHiddenBasicColumns(),
-      canManageDefs ? Promise.resolve(loadDefs!()).catch(() => [] as BasicColDef[]) : Promise.resolve([] as BasicColDef[]),
-    ]).then(([o, h, d]) => {
+    (async () => {
+      const [o, h, d] = await Promise.all([
+        loadCommonFieldsOverride(),
+        loadHiddenBasicColumns(),
+        canManageDefs ? loadDefsRef.current!() : ([] as BasicColDef[]),
+      ]);
       if (cancelled) return;
       setOverride(o);
       setHidden(h);
       setDefs(Array.isArray(d) ? d : []);
-      setLoading(false);
-    });
+    })()
+      .catch(() => { if (!cancelled) setLoadFailed(true); })
+      .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [canManageDefs, loadDefs]);
+  }, [canManageDefs, loadSeq]);
 
   const isHidden = (lbl: string) => hidden.some((h) => norm(h) === norm(lbl));
 
@@ -245,9 +253,11 @@ export function CommonFieldsAdmin({
     if (res?.ok) {
       setDefs(next);
       // 서버가 scope→공통 인식(override)을 막 동기화했으므로, 캐시를 비우고 새로 읽어야 한다.
-      // (fetch 는 캐시가 있으면 옛값을 돌려줘 def 칸 이동이 모달 안에서 즉시 반영 안 됨 — refresh 로 강제 재조회)
-      const o = await refreshCommonFieldsOverride().catch(() => null);
+      // (fetch 는 캐시가 있으면 옛값을 돌려줘 def 칸 이동이 모달 안에서 즉시 반영 안 됨 — load 로 강제 재조회)
+      // 못 읽으면 잠근다 — 옛 설정 위에서 다음 칸을 옮기면 서버가 방금 맞춘 값을 되돌린다.
+      const o = await loadCommonFieldsOverride().catch(() => null);
       if (o) setOverride(o);
+      else setLoadFailed(true);
       onChanged?.();
     } else {
       setError(res?.error || "저장에 실패했습니다. 다시 시도해 주세요.");
@@ -282,8 +292,9 @@ export function CommonFieldsAdmin({
     const next = hidden.filter((x) => norm(x) !== norm(item.label));
     if (makeHidden) next.push(item.label);
     setHidden(next); // 즉시 반영 — 표·상세창도 같은 순간 바뀜
-    const saved = await saveHiddenBasicColumns(next).catch(() => next);
-    setHidden(saved);
+    setError(null);
+    await saveHiddenBasicColumns(next).catch(() => setError("저장에 실패했습니다. 다시 시도해 주세요."));
+    setHidden(getCachedHiddenBasicColumns()); // 실패했으면 서버에 저장된 값으로 되돌아온다
     onChanged?.();
   };
 
@@ -360,6 +371,21 @@ export function CommonFieldsAdmin({
   }, [ownColumns, defs, reservedLabels, appSpecificLabels]);
 
   if (loading) return <div className="text-[14px] text-wedly-muted">불러오는 중…</div>;
+  if (loadFailed) {
+    return (
+      <div role="alert" className="rounded-xl border border-wedly-bd-red bg-wedly-bg-red px-3 py-3 text-[13px] text-wedly-red-ink">
+        <p className="font-semibold">칸 설정을 불러오지 못했습니다.</p>
+        <p className="mt-1">저장된 설정을 지키려고 편집을 잠가 두었습니다.</p>
+        <button
+          type="button"
+          onClick={() => { setError(null); setLoadFailed(false); setLoading(true); setLoadSeq((n) => n + 1); }}
+          className="mt-2 rounded-lg border border-wedly-bd bg-white px-3 py-1.5 text-[12px] font-semibold text-wedly-t1 hover:bg-wedly-bg-gray transition-colors"
+        >
+          다시 불러오기
+        </button>
+      </div>
+    );
+  }
 
   const inputCls = "w-full text-[13px] border border-wedly-bd rounded-lg px-2.5 py-1.5 outline-none focus:border-wedly-accent";
   // 종류 선택 드롭다운 — 좁은 폭에선 한 줄 가득, 넓으면 고정폭(추가/수정 폼 공용).

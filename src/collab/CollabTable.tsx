@@ -1019,6 +1019,13 @@ export function CollabTable({
     });
   }, [serverColMode, onToggleColumnVisibility, persistVisible]);
 
+  // listOmitKeys 의 칸은 「차수 칸」 묶음에서만 켜고 끈다 — 머리 메뉴로 숨기면 묶음에는 켜짐으로 남아 어긋난다.
+  const tierOmitKeys = tierExpose?.listOmitKeys;
+  const canHideColumn = useCallback(
+    (key: string) => canEditColumnVisibility && !tierOmitKeys?.includes(key),
+    [canEditColumnVisibility, tierOmitKeys],
+  );
+
   const saveColLabel = useCallback((key: string, label: string) => {
     setColLabelOverrides((prev) => {
       const next = { ...prev };
@@ -1421,7 +1428,7 @@ export function CollabTable({
         resizingRef={resizingRef}
         reorderColumn={reorderColumn}
         canReorderColumns={!(onColumnOrderChange && !isAdmin)}
-        canHideColumn={canEditColumnVisibility}
+        canHideColumn={canHideColumn}
         onResizeStart={onResizeStart}
         onResizeDoubleClick={onResizeDoubleClick}
         getColLabel={getColLabel}

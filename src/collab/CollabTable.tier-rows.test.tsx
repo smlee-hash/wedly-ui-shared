@@ -193,4 +193,73 @@ describe("CollabTable — 칸 설정 창의 「차수 칸 (표에 노출)」", (
     expect(host.textContent).toContain("표시할 칸 선택");
     expect(host.textContent).not.toContain("차수 칸 (표에 노출)");
   });
+
+  // 12/26 재검수: 켜 둔 차수 칸이 일반 칸 목록과 「차수 칸」 묶음 두 곳에 나왔다.
+  const modal = () => host.querySelector(".animate-modal-in")!;
+  const listLabels = () =>
+    [...modal().querySelectorAll("div > input[type=checkbox]")].map((el) => el.nextElementSibling!.textContent);
+  const chip = (label: string) =>
+    [...modal().querySelectorAll("span.rounded-full")].find((el) => el.textContent?.startsWith(label));
+  const omit = { groups, onToggle: () => {}, listOmitKeys: [FEE] };
+  const saveButton = () => [...modal().querySelectorAll("button")].find((b) => b.textContent?.trim() === "저장");
+
+  it("listOmitKeys 의 칸은 일반 칸 목록에서 빠지고, 표시 순서에는 남되 숨기기 단추가 없다", () => {
+    render({ tierExpose: omit, requireSave: true });
+    openModal();
+    expect(listLabels()).toEqual(["상호명"]);
+    expect(chip("계약금")!.querySelector('button[title="위로"]')).not.toBeNull();
+    expect(chip("계약금")!.querySelector('button[title="숨기기"]')).toBeNull();
+    expect(chip("상호명")!.querySelector('button[title="숨기기"]')).not.toBeNull();
+  });
+
+  it("칸 이름으로 찾아도 listOmitKeys 의 칸은 일반 칸 목록에 나오지 않는다(공통·그 외 구분 포함)", () => {
+    render({ tierExpose: omit, columnGrouping: { commonColumnKeys: [FEE] } });
+    openModal();
+    expect(listLabels()).toEqual(["상호명"]);
+    const search = modal().querySelector<HTMLInputElement>('input[placeholder="칸 이름 검색"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "계약금");
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(search.value).toBe("계약금");
+    expect(listLabels()).toEqual([]);
+  });
+
+  it("listOmitKeys 의 칸은 표 머리글 메뉴에도 「칸 숨기기」가 없다(숨기면 차수 칸 묶음의 켜짐과 어긋난다)", () => {
+    const menuText = (label: string) => {
+      const head = [...host.querySelectorAll("th")].find((th) => th.textContent?.startsWith(label))!;
+      click([...head.querySelectorAll("button")].at(-1));
+      const text = head.textContent ?? "";
+      click([...head.querySelectorAll("button")][0]);
+      return text;
+    };
+    render({ tierExpose: omit });
+    expect(menuText("계약금")).toContain("이름 수정");
+    expect(menuText("계약금")).not.toContain("숨기기");
+    expect(menuText("상호명")).toContain("숨기기");
+    render({ tierExpose: { ...omit, listOmitKeys: undefined } });
+    expect(menuText("계약금")).toContain("숨기기");
+  });
+
+  it("창이 열린 동안 차수 칸이 꺼지면, 저장이 그 칸을 다시 켜지 않는다", () => {
+    const onCommitColumns = vi.fn();
+    const props = { tierExpose: omit, requireSave: true, onCommitColumns };
+    render(props);
+    openModal();
+    render({ ...props, hiddenColumns: [FEE] });
+    expect(chip("계약금")).toBeUndefined();
+    click(saveButton());
+    expect(onCommitColumns.mock.calls[0][0].visibleKeys).toEqual(["name"]);
+  });
+
+  it("창이 열린 동안 차수 칸이 켜지면, 저장이 그 칸을 숨기지 않는다", () => {
+    const onCommitColumns = vi.fn();
+    const props = { tierExpose: omit, requireSave: true, onCommitColumns };
+    render({ ...props, hiddenColumns: [FEE] });
+    openModal();
+    render(props);
+    expect(chip("계약금")).toBeDefined();
+    click(saveButton());
+    expect(onCommitColumns.mock.calls[0][0].visibleKeys).toEqual(["name", FEE]);
+  });
 });
