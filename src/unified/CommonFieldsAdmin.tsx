@@ -15,7 +15,7 @@ import {
   type CommonFieldOverride,
 } from "./sections";
 import { loadCommonFieldsOverride, saveCommonFieldsOverride } from "../lib/common-fields-store";
-import { loadHiddenBasicColumns, saveHiddenBasicColumns } from "../lib/column-visibility-store";
+import { getCachedHiddenBasicColumns, loadHiddenBasicColumns, saveHiddenBasicColumns } from "../lib/column-visibility-store";
 import {
   BASIC_COL_TYPE_CHOICES,
   isChoiceType,
@@ -292,8 +292,9 @@ export function CommonFieldsAdmin({
     const next = hidden.filter((x) => norm(x) !== norm(item.label));
     if (makeHidden) next.push(item.label);
     setHidden(next); // 즉시 반영 — 표·상세창도 같은 순간 바뀜
-    const saved = await saveHiddenBasicColumns(next).catch(() => next);
-    setHidden(saved);
+    setError(null);
+    await saveHiddenBasicColumns(next).catch(() => setError("저장에 실패했습니다. 다시 시도해 주세요."));
+    setHidden(getCachedHiddenBasicColumns()); // 실패했으면 서버에 저장된 값으로 되돌아온다
     onChanged?.();
   };
 

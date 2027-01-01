@@ -102,4 +102,16 @@ describe("공통 칸 관리 — 못 불러오면 잠근다", () => {
     expect(puts).toHaveLength(2);
     expect((puts[1] as { extra: string[] }).extra).toEqual(["연락처2"]);
   });
+
+  it("숨기기 저장에 실패하면 안내하고 눈 단추를 되돌린다", async () => {
+    await mount();
+    const eye = () => container.querySelector<HTMLButtonElement>('button[aria-label="이 앱에서 숨김"]:not([disabled])')!;
+    await act(async () => {
+      eye().click();
+    });
+    await settle();
+    expect(puts).toHaveLength(1);
+    expect(alertText()).toContain("저장에 실패했습니다");
+    expect(eye().getAttribute("aria-pressed")).toBe("false");
+  });
 });

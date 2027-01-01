@@ -7,6 +7,11 @@ let cache: string[] | null = null;
 let inflight: Promise<string[]> | null = null;
 // 저장 순번: 빠르게 여러 번 켜고 끌 때, 마지막 저장의 서버 응답만 최종값으로 반영한다(늦게 도착한 옛 응답 무시).
 let saveSeq = 0;
+// 서버가 확인해 준 마지막 값과 그 저장 순번 — 저장이 실패하면 화면에 먼저 그린 값이 아니라 이 값으로 되돌린다.
+let confirmed: string[] | null = null;
+let confirmedSeq = 0;
+// 실패로 끝난 마지막 저장의 순번 — 그 뒤에 앞선 저장이 늦게 성공하면 그 값이 서버에 저장된 값이다.
+let failedSeq = 0;
 
 // 값이 바뀌면(저장·강제 새로고침) 구독한 화면에 즉시 알린다.
 // → 관리자가 설정을 바꾸면 이미 떠 있는 목록 표·상세창이 새로고침 없이 곧바로 반영된다.
@@ -53,10 +58,14 @@ export function getCachedHiddenBasicColumns(): string[] {
 
 /** 서버에서 새로 읽는다. 실패하면 던진다 — 설정을 고치는 화면은 이것으로 읽고, 실패하면 편집을 잠근다. */
 export async function loadHiddenBasicColumns(): Promise<string[]> {
+  const startSeq = saveSeq;
   const r = await fetch("/api/column-visibility", { cache: "no-store" });
   const j = r.ok ? await r.json() : null;
   if (j?.success !== true) throw new Error("숨김 설정을 불러오지 못했습니다.");
-  return (cache = normalize(j.data));
+  const v = normalize(j.data);
+  if (startSeq !== saveSeq) return cache ?? v; // 읽는 사이 새로 저장했으면 늦게 온 옛 값으로 덮지 않는다
+  confirmed = v;
+  return (cache = v);
 }
 
 /** 보기용 읽기 — 실패하면 숨김 없음으로 그리고, 실패를 기억하지 않아 다음에 다시 읽는다. */
@@ -70,40 +79,45 @@ export function fetchHiddenBasicColumns(): Promise<string[]> {
 }
 
 export function refreshHiddenBasicColumns(): Promise<string[]> {
-  cache = null;
-  return fetchHiddenBasicColumns().then((v) => { emit(); return v; });
+  return loadHiddenBasicColumns()
+    .catch(() => cache ?? EMPTY)
+    .then((v) => { emit(); return v; });
 }
 
 // 저장: 서버 응답을 기다리지 않고 화면에 먼저 반영(낙관적)한 뒤, 뒤에서 서버에 기록한다.
 // → 켜고 끄는 즉시 표·상세창·스위치가 움직여 "뚝뚝 끊김" 없이 매끄럽게 느껴진다.
-export function saveHiddenBasicColumns(next: string[]): Promise<string[]> {
-  const prev = cache; // 저장 실패 시 되돌릴 직전 값
+// 실패하면 서버가 확인해 준 값으로 되돌리고 던진다 — 부르는 화면이 실패를 안내한다.
+export async function saveHiddenBasicColumns(next: string[]): Promise<string[]> {
   const optimistic = normalize({ hidden: next });
   cache = optimistic;
   emit(); // 1) 클릭 즉시 화면 반영(서버 기다리지 않음)
   const mySeq = ++saveSeq;
-  return fetch("/api/column-visibility", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ hidden: next ?? [] }),
-  })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((j) => {
-      if (j == null || j.success !== true) throw new Error("save failed");
-      const v = normalize(j.data);
-      if (mySeq === saveSeq) {
-        // 마지막 저장만 최종 보정한다(늦게 온 옛 응답은 무시)
-        cache = v;
-        if (!sameSet(v, optimistic)) emit(); // 서버 값이 다를 때만 다시 알림
-      }
-      return v;
-    })
-    .catch(() => {
-      // 마지막 저장이 실패하면 직전 값으로 되돌려 표·스위치를 원상복구
-      if (mySeq === saveSeq) {
-        cache = prev ?? EMPTY;
-        emit();
-      }
-      return cache ?? EMPTY;
+  try {
+    const r = await fetch("/api/column-visibility", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ hidden: next ?? [] }),
     });
+    const j = r.ok ? await r.json() : null;
+    if (j?.success !== true) throw new Error("숨김 설정을 저장하지 못했습니다.");
+    const v = normalize(j.data);
+    if (mySeq > confirmedSeq) {
+      confirmed = v;
+      confirmedSeq = mySeq;
+    }
+    // 마지막 저장만 최종 보정한다(늦게 온 옛 응답은 무시). 마지막 저장이 이미 실패했으면 서버가 확인한 값을 보인다.
+    if (mySeq === saveSeq || failedSeq === saveSeq) {
+      const shown = cache ?? EMPTY;
+      cache = confirmed ?? v;
+      if (!sameSet(cache, shown)) emit(); // 보이는 값과 다를 때만 다시 알림
+    }
+    return v;
+  } catch (e) {
+    if (mySeq === saveSeq) {
+      failedSeq = mySeq;
+      cache = confirmed;
+      emit();
+    }
+    throw e;
+  }
 }
