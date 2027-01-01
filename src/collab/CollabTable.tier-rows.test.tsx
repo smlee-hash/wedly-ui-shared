@@ -216,6 +216,29 @@ describe("CollabTable — 칸 설정 창의 「차수 칸 (표에 노출)」", (
     render({ tierExpose: omit, columnGrouping: { commonColumnKeys: [FEE] } });
     openModal();
     expect(listLabels()).toEqual(["상호명"]);
+    const search = modal().querySelector<HTMLInputElement>('input[placeholder="칸 이름 검색"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "계약금");
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(search.value).toBe("계약금");
+    expect(listLabels()).toEqual([]);
+  });
+
+  it("listOmitKeys 의 칸은 표 머리글 메뉴에도 「칸 숨기기」가 없다(숨기면 차수 칸 묶음의 켜짐과 어긋난다)", () => {
+    const menuText = (label: string) => {
+      const head = [...host.querySelectorAll("th")].find((th) => th.textContent?.startsWith(label))!;
+      click([...head.querySelectorAll("button")].at(-1));
+      const text = head.textContent ?? "";
+      click([...head.querySelectorAll("button")][0]);
+      return text;
+    };
+    render({ tierExpose: omit });
+    expect(menuText("계약금")).toContain("이름 수정");
+    expect(menuText("계약금")).not.toContain("숨기기");
+    expect(menuText("상호명")).toContain("숨기기");
+    render({ tierExpose: { ...omit, listOmitKeys: undefined } });
+    expect(menuText("계약금")).toContain("숨기기");
   });
 
   it("창이 열린 동안 차수 칸이 꺼지면, 저장이 그 칸을 다시 켜지 않는다", () => {

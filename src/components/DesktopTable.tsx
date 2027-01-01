@@ -53,8 +53,8 @@ type Props = {
   reorderColumn: (from: string, to: string) => void;
   /** 칸 순서 끌어옮기기 허용 여부(생략 시 true=기존과 동일). false면 드래그 손잡이를 끈다(예: 비관리자, 관리자 전용 순서 모드). */
   canReorderColumns?: boolean;
-  /** 머리 메뉴 '컬럼 숨기기' 허용 여부(생략 시 true=기존과 동일). false면 숨기기 항목을 끈다(공용 모드 비관리자). */
-  canHideColumn?: boolean;
+  /** 머리 메뉴 '컬럼 숨기기' 허용 여부(생략 시 true=기존과 동일). false면 숨기기 항목을 끈다(공용 모드 비관리자). 함수를 주면 칸마다 정한다. */
+  canHideColumn?: boolean | ((key: string) => boolean);
 
   // 컬럼 리사이즈 (포인터 이벤트 — 마우스·터치·펜 통합, NO.76)
   onResizeStart: (e: React.PointerEvent, colKey: string) => void;
@@ -298,7 +298,7 @@ export function DesktopTable({
                           </svg>
                           정렬
                         </button>
-                        {canHideColumn && (
+                        {(typeof canHideColumn === "function" ? canHideColumn(col.key) : canHideColumn) && (
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
