@@ -51,13 +51,20 @@ export function getCachedHiddenBasicColumns(): string[] {
   return cache ?? EMPTY;
 }
 
+/** 서버에서 새로 읽는다. 실패하면 던진다 — 설정을 고치는 화면은 이것으로 읽고, 실패하면 편집을 잠근다. */
+export async function loadHiddenBasicColumns(): Promise<string[]> {
+  const r = await fetch("/api/column-visibility", { cache: "no-store" });
+  const j = r.ok ? await r.json() : null;
+  if (j?.success !== true) throw new Error("숨김 설정을 불러오지 못했습니다.");
+  return (cache = normalize(j.data));
+}
+
+/** 보기용 읽기 — 실패하면 숨김 없음으로 그리고, 실패를 기억하지 않아 다음에 다시 읽는다. */
 export function fetchHiddenBasicColumns(): Promise<string[]> {
   if (cache) return Promise.resolve(cache);
   if (inflight) return inflight;
-  inflight = fetch("/api/column-visibility", { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((j) => { const v = normalize(j?.success ? j.data : null); cache = v; return v; })
-    .catch(() => EMPTY)
+  inflight = loadHiddenBasicColumns()
+    .catch(() => cache ?? EMPTY)
     .finally(() => { inflight = null; });
   return inflight;
 }

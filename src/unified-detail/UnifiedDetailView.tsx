@@ -492,6 +492,10 @@ function SectionComingSoon({ title }: { title: string }) {
   );
 }
 
+const SEC_TIER_KINDS = ["settlement", "contract", "refund"] as const;
+type SecTierKind = (typeof SEC_TIER_KINDS)[number];
+type SecTierLoad = Partial<Record<SecTierKind, { error?: string; denied?: boolean }>>;
+
 function SectionDetailPanel({
   sectionKey,
   primaryId,
@@ -540,6 +544,8 @@ function SectionDetailPanel({
   const [secHistoryError, setSecHistoryError] = useState<string | null>(null);
   const [secContract, setSecContract] = useState<unknown>(shared ? undefined : null);
   const [secRefund, setSecRefund] = useState<unknown>(shared ? undefined : null);
+  // 차수 종류별 불러오기 결과 — error 가 있으면 편집 화면을 열지 않고, denied(403)면 보기만 하고 저장을 보내지 않는다.
+  const [secTierLoad, setSecTierLoad] = useState<SecTierLoad>({});
 
   const handleUpdate = useCallback(
     async (key: string, newVal: string | number | boolean | null) => {
@@ -593,6 +599,53 @@ function SectionDetailPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sectionKey]);
 
+  // 차수 한 종류를 공용 보관함에서 불러온다.
+  // ★못 불러온 것을 "값이 없음"으로 바꾸지 않는다 — 빈 화면에서 저장한 한 줄이 기존 차수를 모두 덮는다.
+  const loadTier = useCallback(
+    async (kind: SecTierKind, isAlive: () => boolean) => {
+      const { rowKey, set } = {
+        settlement: { rowKey: "정산정보", set: setSecSettlement },
+        contract: { rowKey: "계약정보_차수", set: setSecContract },
+        refund: { rowKey: "환불정보_차수", set: setSecRefund },
+      }[kind];
+      const done = (value: unknown, load?: SecTierLoad[SecTierKind]) => {
+        if (!isAlive()) return;
+        set(value);
+        setSecTierLoad((s) => ({ ...s, [kind]: load }));
+      };
+      done(undefined);
+      try {
+        const res = await fetch(
+          `/api/section-store/${encodeURIComponent(bizno)}/${encodeURIComponent(sectionKey)}?kind=${kind}`,
+          { cache: "no-store" },
+        );
+        const j = await res.json().catch(() => null);
+        const rowValue = localRowRef.current[nk(rowKey)] ?? null;
+        // 403 은 로그인 만료가 아니라 "이 회사 차수를 볼 권한이 없음"이다 — 행에 온 값은 그대로 보여 준다.
+        if (res.status === 403) return done(rowValue, { denied: true });
+        const bad = checkApiResult(res, j);
+        if (bad !== "none") return done(undefined, { error: failureReason(bad) });
+        done(j?.data ?? rowValue);
+      } catch {
+        done(undefined, { error: failureReason("network") });
+      }
+    },
+    [bizno, sectionKey, nk],
+  );
+
+  // 다시 불러오기 — 그사이 화면을 떠났거나 회사가 바뀌었으면 늦게 온 답을 버린다.
+  const tierTargetRef = useRef("");
+  useEffect(() => {
+    tierTargetRef.current = `${bizno}:${sectionKey}`;
+    return () => {
+      tierTargetRef.current = "";
+    };
+  }, [bizno, sectionKey]);
+  const retryTier = (kind: SecTierKind) => {
+    const target = `${bizno}:${sectionKey}`;
+    void loadTier(kind, () => tierTargetRef.current === target);
+  };
+
   // 사업자번호 있으면 공용 보관함에서 정산/히스토리를 불러온다. 비어 있으면 기존 행 값으로 폴백.
   useEffect(() => {
     if (!shared) {
@@ -601,45 +654,14 @@ function SectionDetailPanel({
       setSecHistoryError(null);
       setSecContract(null);
       setSecRefund(null);
+      setSecTierLoad({});
       return;
     }
     let alive = true;
-    setSecSettlement(undefined);
     setSecHistory(undefined);
     setSecHistoryError(null);
-    setSecContract(undefined);
-    setSecRefund(undefined);
     const base = `/api/section-store/${encodeURIComponent(bizno)}/${encodeURIComponent(sectionKey)}`;
-    fetch(`${base}?kind=settlement`, { cache: "no-store" })
-      .then((r) => r.json())
-      .then((j) => {
-        if (!alive) return;
-        const v = j?.success ? j.data : null;
-        setSecSettlement(v ?? localRowRef.current[nk("정산정보")] ?? null);
-      })
-      .catch(() => {
-        if (alive) setSecSettlement(localRowRef.current[nk("정산정보")] ?? null);
-      });
-    fetch(`${base}?kind=contract`, { cache: "no-store" })
-      .then((r) => r.json())
-      .then((j) => {
-        if (!alive) return;
-        const v = j?.success ? j.data : null;
-        setSecContract(v ?? localRowRef.current[nk("계약정보_차수")] ?? null);
-      })
-      .catch(() => {
-        if (alive) setSecContract(localRowRef.current[nk("계약정보_차수")] ?? null);
-      });
-    fetch(`${base}?kind=refund`, { cache: "no-store" })
-      .then((r) => r.json())
-      .then((j) => {
-        if (!alive) return;
-        const v = j?.success ? j.data : null;
-        setSecRefund(v ?? localRowRef.current[nk("환불정보_차수")] ?? null);
-      })
-      .catch(() => {
-        if (alive) setSecRefund(localRowRef.current[nk("환불정보_차수")] ?? null);
-      });
+    for (const kind of SEC_TIER_KINDS) void loadTier(kind, () => alive);
     fetch(`${base}?kind=history`, { cache: "no-store" })
       .then(async (r) => {
         const j = await r.json().catch(() => null);
@@ -669,7 +691,9 @@ function SectionDetailPanel({
   }, [shared, bizno, sectionKey]);
 
   const saveSecstore = useCallback(
-    async (kind: "settlement" | "history" | "contract" | "refund", value: unknown) => {
+    async (kind: SecTierKind | "history", value: unknown) => {
+      // 볼 권한이 없어 행 값만 보여 준 차수는 보내지 않는다 — 부르는 쪽이 화면을 되돌리고 안내한다.
+      if (kind !== "history" && secTierLoad[kind]?.denied) throw new Error("이 회사의 차수를 고칠 권한이 없습니다.");
       const base = `/api/section-store/${encodeURIComponent(bizno)}/${encodeURIComponent(sectionKey)}`;
       let res: Response;
       try {
@@ -688,7 +712,7 @@ function SectionDetailPanel({
       if (bad !== "none") throw makePersistError(bad, failureReason(bad));
       onSaved?.();
     },
-    [bizno, sectionKey, onSaved],
+    [bizno, sectionKey, onSaved, secTierLoad],
   );
 
   const onSaveSettlement = useCallback(
@@ -862,7 +886,9 @@ function SectionDetailPanel({
         {/* 계약정보 — 분야별 독립 차수카드 */}
         {shownSubTab === "contract" && (
           <div className="p-4">
-            {shared && secContract === undefined ? (
+            {shared && secTierLoad.contract?.error ? (
+              <TierLoadFailure label="계약정보" reason={secTierLoad.contract.error} onRetry={() => retryTier("contract")} />
+            ) : shared && secContract === undefined ? (
               <Spinner />
             ) : (
               <>
@@ -883,7 +909,9 @@ function SectionDetailPanel({
         {/* 정산정보 — 분야별 독립 표(편집) */}
         {shownSubTab === "settlement" && (
           <div className="p-4">
-            {shared && secSettlement === undefined ? (
+            {shared && secTierLoad.settlement?.error ? (
+              <TierLoadFailure label="정산정보" reason={secTierLoad.settlement.error} onRetry={() => retryTier("settlement")} />
+            ) : shared && secSettlement === undefined ? (
               <Spinner />
             ) : (
               <>
@@ -903,7 +931,9 @@ function SectionDetailPanel({
         {/* 환불정보 — 분야별 독립 차수카드 */}
         {shownSubTab === "refund" && (
           <div className="p-4">
-            {shared && secRefund === undefined ? (
+            {shared && secTierLoad.refund?.error ? (
+              <TierLoadFailure label="환불정보" reason={secTierLoad.refund.error} onRetry={() => retryTier("refund")} />
+            ) : shared && secRefund === undefined ? (
               <Spinner />
             ) : (
               <>
@@ -933,6 +963,23 @@ function SectionDetailPanel({
 
         {/* 파일 탭 제거 — 첨부파일은 기본정보 "파일" 칸에서 통합 관리 */}
       </div>
+    </div>
+  );
+}
+
+// 차수를 못 불러왔을 때 — 편집 화면 대신 이유와 다시 불러오기만 보인다.
+function TierLoadFailure({ label, reason, onRetry }: { label: string; reason: string; onRetry: () => void }) {
+  return (
+    <div role="alert" className="rounded-xl border border-wedly-bd-red bg-wedly-bg-red px-3 py-3 text-[13px] text-wedly-red-ink">
+      <p className="font-semibold">{label}를 불러오지 못했습니다.</p>
+      <p className="mt-1">{reason} 저장된 내용을 지키려고 편집을 잠가 두었습니다.</p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="mt-2 rounded-lg border border-wedly-bd bg-white px-3 py-1.5 text-[12px] font-semibold text-wedly-t1 hover:bg-wedly-bg-gray transition-colors"
+      >
+        다시 불러오기
+      </button>
     </div>
   );
 }
