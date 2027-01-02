@@ -63,75 +63,84 @@ export function SortPanel({ sort, onSortChange, columns }: Props) {
 
       {open && (
         <div className="absolute right-0 top-full mt-1 w-72 rounded-2xl border border-wedly-bd bg-white shadow-[0_8px_24px_-4px_rgba(10,34,68,0.14)] z-50">
-          <div className="flex items-center justify-between px-3 pt-3 pb-1.5">
-            <span className="text-[12px] font-semibold text-wedly-navy">정렬 기준</span>
-            {rules.length > 0 && (
-              <button
-                type="button"
-                onClick={() => onSortChange([])}
-                className="text-[11px] text-wedly-muted hover:text-wedly-red transition-colors"
-              >
-                전체 해제
-              </button>
-            )}
-          </div>
-
-          {/* 현재 정렬 기준 목록 */}
-          {rules.map((rule, idx) => (
-            <div key={`${rule.key}-${idx}`} className="flex items-center gap-1.5 px-3 py-1.5">
-              <span className="text-[11px] text-wedly-muted w-5 text-center">{idx + 1}</span>
-              <select
-                value={rule.key}
-                onChange={(e) => {
-                  const next = rules.map((r, i) => (i === idx ? { ...r, key: e.target.value } : r));
-                  onSortChange(next);
-                }}
-                className="flex-1 rounded-lg border border-wedly-bd bg-white px-2 py-1 text-[12px] text-wedly-navy focus:border-wedly-accent focus:outline-none"
-              >
-                {columns.map((col) => (
-                  <option key={col.key} value={col.key}>{col.label}</option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={() => {
-                  const next = rules.map((r, i) =>
-                    i === idx ? { ...r, direction: (r.direction === "asc" ? "desc" : "asc") as "asc" | "desc" } : r,
-                  );
-                  onSortChange(next);
-                }}
-                className="rounded-lg border border-wedly-bd px-2 py-1 text-[11px] text-wedly-t2 hover:bg-wedly-bg-gray transition-colors w-12 text-center"
-              >
-                {rule.direction === "asc" ? "오름" : "내림"}
-              </button>
-              <button
-                type="button"
-                onClick={() => onSortChange(rules.filter((_, i) => i !== idx))}
-                className="rounded-lg border border-wedly-bd px-1.5 py-1 text-[12px] text-wedly-t2 hover:bg-wedly-bg-red hover:text-wedly-red-ink transition-colors"
-                title="이 기준 삭제"
-              >
-                ✕
-              </button>
-            </div>
-          ))}
-
-          {/* 기준 추가 버튼 */}
-          <div className="px-3 py-2">
-            <button
-              type="button"
-              onClick={() => {
-                const existing = new Set(rules.map((r) => r.key));
-                const next = columns.find((c) => !existing.has(c.key));
-                if (!next) return;
-                onSortChange([...rules, { key: next.key, direction: "asc" }]);
-              }}
-              className="w-full rounded-lg border border-wedly-bd-blue bg-wedly-bg-blue px-3 py-1.5 text-[12px] text-wedly-accent-ink hover:bg-wedly-bg-blue/70 transition-colors text-left"
-            >
-              + 기준 추가
-            </button>
-          </div>
+          <SortRuleEditor rules={rules} onSortChange={onSortChange} columns={columns} />
         </div>
       )}
     </div>
+  );
+}
+
+/** 정렬 기준 목록과 「기준 추가」 — 「정렬」 단추의 펼침 창과 「표 설정」 메뉴가 함께 쓴다. */
+export function SortRuleEditor({ rules, onSortChange, columns }: { rules: SortRule[] } & Pick<Props, "onSortChange" | "columns">) {
+  return (
+    <>
+      <div className="flex items-center justify-between px-3 pt-3 pb-1.5">
+        <span className="text-[12px] font-semibold text-wedly-navy">정렬 기준</span>
+        {rules.length > 0 && (
+          <button
+            type="button"
+            onClick={() => onSortChange([])}
+            className="text-[11px] text-wedly-muted hover:text-wedly-red transition-colors"
+          >
+            전체 해제
+          </button>
+        )}
+      </div>
+
+      {/* 현재 정렬 기준 목록 */}
+      {rules.map((rule, idx) => (
+        <div key={`${rule.key}-${idx}`} className="flex items-center gap-1.5 px-3 py-1.5">
+          <span className="text-[11px] text-wedly-muted w-5 text-center">{idx + 1}</span>
+          <select
+            value={rule.key}
+            onChange={(e) => {
+              const next = rules.map((r, i) => (i === idx ? { ...r, key: e.target.value } : r));
+              onSortChange(next);
+            }}
+            className="flex-1 rounded-lg border border-wedly-bd bg-white px-2 py-1 text-[12px] text-wedly-navy focus:border-wedly-accent focus:outline-none"
+          >
+            {columns.map((col) => (
+              <option key={col.key} value={col.key}>{col.label}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => {
+              const next = rules.map((r, i) =>
+                i === idx ? { ...r, direction: (r.direction === "asc" ? "desc" : "asc") as "asc" | "desc" } : r,
+              );
+              onSortChange(next);
+            }}
+            className="rounded-lg border border-wedly-bd px-2 py-1 text-[11px] text-wedly-t2 hover:bg-wedly-bg-gray transition-colors w-12 text-center"
+          >
+            {rule.direction === "asc" ? "오름" : "내림"}
+          </button>
+          <button
+            type="button"
+            onClick={() => onSortChange(rules.filter((_, i) => i !== idx))}
+            className="rounded-lg border border-wedly-bd px-1.5 py-1 text-[12px] text-wedly-t2 hover:bg-wedly-bg-red hover:text-wedly-red-ink transition-colors"
+            title="이 기준 삭제"
+          >
+            ✕
+          </button>
+        </div>
+      ))}
+
+      {/* 기준 추가 버튼 */}
+      <div className="px-3 py-2">
+        <button
+          type="button"
+          onClick={() => {
+            const existing = new Set(rules.map((r) => r.key));
+            const next = columns.find((c) => !existing.has(c.key));
+            if (!next) return;
+            onSortChange([...rules, { key: next.key, direction: "asc" }]);
+          }}
+          className="w-full rounded-lg border border-wedly-bd-blue bg-wedly-bg-blue px-3 py-1.5 text-[12px] text-wedly-accent-ink hover:bg-wedly-bg-blue/70 transition-colors text-left"
+        >
+          + 기준 추가
+        </button>
+      </div>
+    </>
   );
 }

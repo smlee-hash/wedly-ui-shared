@@ -16,7 +16,7 @@
 import { cn } from "../lib/cn";
 import { SettingsDropdown, type SettingsMenuItem, type SettingsCustomItem } from "./SettingsDropdown";
 
-type Props = {
+export type TopControlsProps = {
   isAdmin: boolean;
   // 비관리자도 '새 업체'를 쓸 수 있는 화면이면 true(기본 false — 하이브·일루아 무영향).
   canCreate?: boolean;
@@ -115,7 +115,7 @@ export function TopControls({
   totalRows,
   showPageBox,
   trailingControls,
-}: Props) {
+}: TopControlsProps) {
   // 관리 도구 노출 — 기본은 어드민만, showSettings 를 넘긴 화면은 비어드민에게도(전 직원용 축약 메뉴).
   const settingsVisible = showSettings ?? isAdmin;
   const createVisible = isAdmin || canCreate;
@@ -174,44 +174,15 @@ export function TopControls({
 
         {/* 선택 행 있을 때 동작 버튼 */}
         {checkedCount > 0 && (isAdmin || showBulkAlimtalk) && (
-          <div className="flex items-center gap-2 flex-wrap">
-            {isAdmin && (
-              <button
-                onClick={onBulkEdit}
-                className="flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium text-white bg-wedly-accent rounded-lg hover:bg-wedly-accent/90 transition-colors"
-                title="선택한 행의 한 칸 값을 한 번에 바꿉니다"
-              >
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
-                  <path d="M11.5 1.5l3 3L5 14H2v-3L11.5 1.5z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-                일괄 수정 ({checkedCount})
-              </button>
-            )}
-            {isAdmin && (
-              <button
-                onClick={onBulkDelete}
-                disabled={deleting}
-                className="flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium text-white bg-wedly-red rounded-lg hover:bg-wedly-red/90 transition-colors disabled:opacity-50"
-              >
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
-                  <path d="M3 4h10M6 4V3h4v1M5 4v8a1 1 0 001 1h4a1 1 0 001-1V4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-                {deleting ? "삭제 중..." : `삭제 (${checkedCount})`}
-              </button>
-            )}
-            {showBulkAlimtalk && (
-            <button
-              onClick={onBulkAlimtalk}
-              className="flex items-center gap-1.5 px-3 py-2 text-[13px] font-bold bg-[#FEE500] text-[#3C1E1E] rounded-lg hover:brightness-95 transition-all"
-              title="선택한 업체에 알림톡 일괄 발송"
-            >
-              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M12 3C6.48 3 2 6.58 2 10.94c0 2.8 1.86 5.27 4.66 6.67-.15.53-.96 3.4-.99 3.62 0 0-.02.17.09.24.11.06.24.01.24.01.32-.05 3.7-2.44 4.28-2.86.56.08 1.14.12 1.72.12 5.52 0 10-3.58 10-7.94S17.52 3 12 3z" />
-              </svg>
-              알림톡 ({checkedCount})
-            </button>
-            )}
-          </div>
+          <SelectionActions
+            isAdmin={isAdmin}
+            checkedCount={checkedCount}
+            onBulkEdit={onBulkEdit}
+            onBulkDelete={onBulkDelete}
+            deleting={deleting}
+            onBulkAlimtalk={onBulkAlimtalk}
+            showBulkAlimtalk={showBulkAlimtalk}
+          />
         )}
 
         {/* 비어드민 새로고침 */}
@@ -359,5 +330,60 @@ export function TopControls({
         </div>
         )}
     </>
+  );
+}
+
+/** 체크한 행이 있을 때의 일괄 수정·삭제·알림톡 — 한 줄 배치(CompactTopControls)도 함께 쓴다. */
+export function SelectionActions({
+  isAdmin,
+  checkedCount,
+  onBulkEdit,
+  onBulkDelete,
+  deleting,
+  onBulkAlimtalk,
+  showBulkAlimtalk = true,
+}: Pick<
+  TopControlsProps,
+  "isAdmin" | "checkedCount" | "onBulkEdit" | "onBulkDelete" | "deleting" | "onBulkAlimtalk" | "showBulkAlimtalk"
+>) {
+  return (
+    <div className="flex items-center gap-2 flex-wrap">
+      {isAdmin && (
+        <button
+          onClick={onBulkEdit}
+          className="flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium text-white bg-wedly-accent rounded-lg hover:bg-wedly-accent/90 transition-colors"
+          title="선택한 행의 한 칸 값을 한 번에 바꿉니다"
+        >
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+            <path d="M11.5 1.5l3 3L5 14H2v-3L11.5 1.5z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          일괄 수정 ({checkedCount})
+        </button>
+      )}
+      {isAdmin && (
+        <button
+          onClick={onBulkDelete}
+          disabled={deleting}
+          className="flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium text-white bg-wedly-red rounded-lg hover:bg-wedly-red/90 transition-colors disabled:opacity-50"
+        >
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+            <path d="M3 4h10M6 4V3h4v1M5 4v8a1 1 0 001 1h4a1 1 0 001-1V4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          {deleting ? "삭제 중..." : `삭제 (${checkedCount})`}
+        </button>
+      )}
+      {showBulkAlimtalk && (
+      <button
+        onClick={onBulkAlimtalk}
+        className="flex items-center gap-1.5 px-3 py-2 text-[13px] font-bold bg-[#FEE500] text-[#3C1E1E] rounded-lg hover:brightness-95 transition-all"
+        title="선택한 업체에 알림톡 일괄 발송"
+      >
+        <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12 3C6.48 3 2 6.58 2 10.94c0 2.8 1.86 5.27 4.66 6.67-.15.53-.96 3.4-.99 3.62 0 0-.02.17.09.24.11.06.24.01.24.01.32-.05 3.7-2.44 4.28-2.86.56.08 1.14.12 1.72.12 5.52 0 10-3.58 10-7.94S17.52 3 12 3z" />
+        </svg>
+        알림톡 ({checkedCount})
+      </button>
+      )}
+    </div>
   );
 }

@@ -9,7 +9,7 @@
  * 편집 모드에서: 끌어서 순서 이동 / 제목 수정 / 숨김·복원 / 사용자 추가 항목 삭제 / 새 항목 추가
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { cn } from "../lib/cn";
 
 export type SettingsMenuItem = {
@@ -46,7 +46,23 @@ type Props = {
   // 메뉴 꾸미기(순서·이름·숨김·항목 추가) 허용 여부. 기본 true(어드민).
   // 전 직원에게 여는 축약 메뉴에서는 false — 저장 통로가 없어 편집이 헛도는 것을 막는다.
   editable?: boolean;
+  /**
+   * 표 위 한 줄 배치(CompactTopControls)의 「표 설정」 메뉴로 쓸 때만 넘긴다. 관리 항목 위에 표 항목(칸 설정·정렬 등)을 두고,
+   * 단추는 글자 폭·낮은 높이로 그린다. 미지정이면 예전 「관리 도구」 그대로.
+   */
+  merged?: {
+    label: string;
+    /** 메뉴 안에 켜 둔 것이 있을 때의 설명(예: "정렬 1개 적용 중") — 단추에 파란 점으로 보인다. */
+    note?: string;
+    content: (close: () => void) => ReactNode;
+  };
 };
+
+/** 입력칸에서 누른 Esc 를 그 칸에서 끝낸다. Next 앱은 React 가 document 에 붙어, stopPropagation 만으로는 같은 document 에 걸린 최대화 해제를 못 막는다. */
+function stopEscape(e: ReactKeyboardEvent) {
+  e.stopPropagation();
+  e.nativeEvent.stopImmediatePropagation();
+}
 
 export function SettingsDropdown({
   baseMenus,
@@ -62,6 +78,7 @@ export function SettingsDropdown({
   isSafeMenuUrl,
   onToast,
   editable = true,
+  merged,
 }: Props) {
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -96,6 +113,19 @@ export function SettingsDropdown({
     document.addEventListener("mousedown", h);
     return () => document.removeEventListener("mousedown", h);
   }, [open]);
+
+  // 「표 설정」 메뉴는 Esc 로도 닫는다. 표를 최대화한 채로 누르면 메뉴만 닫히게 먼저 받아 멈춘다(입력칸의 Esc 는 그 칸의 취소).
+  const closeOnEscape = open && Boolean(merged);
+  useEffect(() => {
+    if (!closeOnEscape) return;
+    const h = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.target instanceof HTMLInputElement) return;
+      e.stopPropagation();
+      setOpen(false);
+    };
+    document.addEventListener("keydown", h, true);
+    return () => document.removeEventListener("keydown", h, true);
+  }, [closeOnEscape]);
 
   // 사용자 추가 항목 → 메뉴 형태로 변환 (외부 링크 열기 또는 라벨만)
   const customAsMenus: SettingsMenuItem[] = settingsMenuCustom.map((c) => ({
@@ -135,22 +165,35 @@ export function SettingsDropdown({
   const visible = editingMode ? ordered : ordered.filter((m) => !hiddenSet.has(m.id));
 
   return (
-    <div className="relative w-full" ref={wrapperRef}>
+    // 「표 설정」은 휴대폰에서 메뉴가 화면 밖으로 나가지 않게, 단추가 아니라 도구 줄 오른쪽 끝에 맞춘다(도구 줄이 relative).
+    <div className={merged ? "md:relative" : "relative w-full"} ref={wrapperRef}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
+        aria-expanded={merged ? open : undefined}
         className={cn(
-          "w-full inline-flex items-center justify-center gap-1.5 h-[44px] md:h-[36px] px-3 text-[13px] font-semibold border rounded-lg transition-colors whitespace-nowrap",
+          merged
+            ? "inline-flex items-center justify-center gap-1.5 h-10 md:h-8 px-3 text-[12px] font-medium border rounded-lg transition-colors whitespace-nowrap"
+            : "w-full inline-flex items-center justify-center gap-1.5 h-[44px] md:h-[36px] px-3 text-[13px] font-semibold border rounded-lg transition-colors whitespace-nowrap",
           open
             ? "border-wedly-accent text-wedly-accent-ink bg-wedly-bg-blue/40"
             : "border-wedly-bd text-wedly-t2 hover:bg-wedly-bg-gray hover:text-wedly-t1",
         )}
-        title="관리 도구"
+        title={merged ? (merged.note ? `${merged.label} — ${merged.note}` : merged.label) : "관리 도구"}
       >
+        {merged ? (
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M2 5h5M11 5h3M2 11h3M9 11h5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+            <circle cx="9" cy="5" r="2" stroke="currentColor" strokeWidth="1.4" />
+            <circle cx="7" cy="11" r="2" stroke="currentColor" strokeWidth="1.4" />
+          </svg>
+        ) : (
         <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
           <path d="M11.5 2L14 4.5L5.5 13L2 14L3 10.5L11.5 2Z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
         </svg>
-        관리 도구
+        )}
+        {merged?.label ?? "관리 도구"}
+        {merged?.note && <span className="h-1.5 w-1.5 rounded-full bg-wedly-accent" aria-hidden="true" />}
         <svg
           width="8"
           height="8"
@@ -162,9 +205,17 @@ export function SettingsDropdown({
         </svg>
       </button>
       {open && (
-        <div className="absolute left-0 md:left-auto md:right-0 top-full mt-1 z-50 bg-white border border-wedly-bd rounded-lg shadow-lg min-w-[260px] py-1">
-          {editable && (
-          <div className="px-3 py-1.5 border-b border-wedly-bd/60 flex items-center justify-end">
+        <div
+          className={cn(
+            "absolute top-full mt-1 z-50 bg-white border border-wedly-bd rounded-lg shadow-lg py-1",
+            merged ? "right-0 w-[288px] max-h-[70vh] overflow-y-auto" : "left-0 md:left-auto md:right-0 min-w-[260px]",
+          )}
+        >
+          {merged?.content(() => setOpen(false))}
+          {(editable || (merged && visible.length > 0)) && (
+          <div className={cn("px-3 py-1.5 flex items-center", merged ? "justify-between border-t border-wedly-bd/60 mt-1" : "border-b border-wedly-bd/60 justify-end")}>
+            {merged && <span className="text-[11px] text-wedly-muted">관리 도구</span>}
+            {editable && (
             <button
               type="button"
               onClick={(e) => {
@@ -180,6 +231,7 @@ export function SettingsDropdown({
             >
               {editingMode ? "완료" : "편집"}
             </button>
+            )}
           </div>
           )}
           {visible.map((m) => {
@@ -260,6 +312,7 @@ export function SettingsDropdown({
                         setEditingItemId(null);
                       }
                       if (e.key === "Escape") {
+                        stopEscape(e); // 이 칸만 취소 — 표 최대화까지 풀리지 않게
                         setEditingItemId(null);
                       }
                     }}
@@ -356,6 +409,7 @@ export function SettingsDropdown({
                     onChange={(e) => setNewLabel(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Escape") {
+                        stopEscape(e);
                         setAddingItem(false);
                         setNewLabel("");
                         setNewUrl("");
@@ -369,6 +423,7 @@ export function SettingsDropdown({
                     onChange={(e) => setNewUrl(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Escape") {
+                        stopEscape(e);
                         setAddingItem(false);
                         setNewLabel("");
                         setNewUrl("");
