@@ -235,6 +235,8 @@ describe("한 줄 도구 줄(compactToolbar)", () => {
     expect(before(box.querySelector("table")!, footer())).toBe(true);
     expect(footer().textContent).toContain("250건");
     expect(footer().textContent).toContain("1 / 3");
+    // 휴대폰 320px 에서 보기 단추가 화면 밖으로 잘리지 않게 다음 줄로 내려간다.
+    expect(footer().classList.contains("flex-wrap")).toBe(true);
 
     await act(async () => {
       sizeSelect(box)!.value = "50";

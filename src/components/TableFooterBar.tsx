@@ -3,6 +3,7 @@
 /**
  * 표 아래 줄 — 건수 · 한 번에 볼 개수 · 페이지 이동 · 보기(카드/표). 한 줄 배치(CompactTopControls)와 짝이다.
  * 휴대폰에서는 카드를 길게 내려도 페이지를 넘길 수 있게 화면 아래에 붙어 있는다.
+ * 좁은 폭(360px 안팎)은 간격을 줄여 한 줄에 담고, 그래도 모자라면 보기 단추가 다음 줄로 내려간다 — 화면 밖으로 잘리지 않는다.
  */
 import type { ComponentProps } from "react";
 import { cn } from "../lib/cn";
@@ -25,7 +26,7 @@ export function TableFooterBar({
   // 저장된 개수가 목록에 없으면(옛 저장값) 그 값도 골라진 채로 보인다.
   const sizes = all || SIZES.includes(pageSize) ? SIZES : [...SIZES, pageSize].sort((a, b) => a - b);
   return (
-    <div className="mt-2 flex shrink-0 items-center gap-2 text-[12px] text-wedly-t2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-1 max-md:bg-white max-md:px-1 max-md:py-1.5">
+    <div className="mt-2 flex shrink-0 flex-wrap items-center gap-x-1 gap-y-1 sm:gap-x-2 text-[12px] text-wedly-t2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-1 max-md:bg-white max-md:px-1 max-md:py-1.5">
       <span className="whitespace-nowrap tabular-nums">
         {paged && (
           <span className="hidden md:inline">
@@ -38,7 +39,7 @@ export function TableFooterBar({
         aria-label="한 번에 볼 개수"
         value={all ? ALL : String(pageSize)}
         onChange={(e) => setPageSizeAndStore(e.target.value === ALL ? Infinity : Number(e.target.value))}
-        className="h-9 rounded-lg border border-wedly-bd bg-white px-1.5 text-[12px] text-wedly-t2 focus:border-wedly-accent focus:outline-none md:h-7"
+        className="h-9 rounded-lg border border-wedly-bd bg-white px-1.5 text-[12px] text-wedly-t2 focus:border-wedly-accent focus:outline-none max-sm:pr-6! md:h-7"
       >
         {sizes.map((n) => <option key={n} value={n}>{n}개씩</option>)}
         <option value={ALL}>전체</option>
@@ -48,7 +49,7 @@ export function TableFooterBar({
           <>
             <PageButton title="처음 페이지" edge disabled={currentPage === 1} onClick={() => setCurrentPage(1)}>«</PageButton>
             <PageButton title="이전 페이지" disabled={currentPage === 1} onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}>‹</PageButton>
-            <span className="min-w-[52px] whitespace-nowrap px-1 text-center font-semibold tabular-nums text-wedly-t1">
+            <span className="min-w-[44px] whitespace-nowrap text-center font-semibold tabular-nums text-wedly-t1 sm:min-w-[52px] sm:px-1">
               {count(currentPage)} / {count(totalPages)}
             </span>
             <PageButton title="다음 페이지" disabled={currentPage === totalPages} onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}>›</PageButton>
@@ -56,7 +57,7 @@ export function TableFooterBar({
           </>
         )}
       </div>
-      <div role="group" aria-label="보기" className="inline-flex items-center rounded-lg border border-wedly-bd p-0.5">
+      <div role="group" aria-label="보기" className="ml-auto inline-flex items-center rounded-lg border border-wedly-bd p-0.5">
         {([["card", "카드"], ["table", "표"]] as const).map(([mode, label]) => (
           <button
             key={mode}
@@ -64,7 +65,7 @@ export function TableFooterBar({
             aria-pressed={mobileViewMode === mode}
             onClick={() => setMobileView(mode)}
             className={cn(
-              "h-8 whitespace-nowrap rounded-md px-2.5 text-[12px] font-medium leading-none transition-colors md:h-6",
+              "h-8 whitespace-nowrap rounded-md px-2 text-[12px] font-medium leading-none transition-colors sm:px-2.5 md:h-6",
               mobileViewMode === mode ? "bg-wedly-bg-blue text-wedly-accent-ink" : "text-wedly-t2 hover:bg-wedly-bg-gray",
             )}
           >
