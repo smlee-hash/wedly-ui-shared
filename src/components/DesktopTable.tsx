@@ -71,6 +71,8 @@ type Props = {
 
   // 행 그리기 — render-prop (TableRow 부품을 부모에서 전달)
   renderRow: (row: RowData, virtualIndex: number) => ReactNode;
+  /** true 면 부모(flex 세로 칸)의 남은 높이에 맞춘다. 기본 false = 화면 높이에서 320px 를 뺀 만큼. */
+  fill?: boolean;
 };
 
 export function DesktopTable({
@@ -109,6 +111,7 @@ export function DesktopTable({
   searchQuery,
   refreshData,
   renderRow,
+  fill = false,
 }: Props) {
   // 가상화 — 부품 안에서 자체 관리. 스크롤 요소도 부품 안 ref.
   const tableScrollRef = useRef<HTMLDivElement | null>(null);
@@ -125,6 +128,7 @@ export function DesktopTable({
         "bg-white rounded-2xl border border-wedly-bd shadow-sm overflow-hidden",
         // 카드 모드면 표 박스 자체를 숨김(PC 포함). 표 모드면 표시 — 안쪽 스크롤 영역이 폭별 표시를 관장.
         mobileViewMode === "card" && "hidden",
+        fill && mobileViewMode === "table" && "md:flex md:min-h-0 md:flex-col",
       )}
     >
       <div
@@ -133,8 +137,10 @@ export function DesktopTable({
           "touch-manipulation overflow-x-scroll overflow-y-auto [&::-webkit-scrollbar]:h-2.5 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-wedly-bg-gray [&::-webkit-scrollbar-thumb]:bg-wedly-bd-blue [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb:hover]:bg-wedly-accent",
           "[&_.sticky]:max-md:!relative [&_.sticky]:max-md:!left-auto",
           mobileViewMode === "table" ? "block" : "hidden md:block",
+          // 높이는 부모가 정한다. 상한은 부모 높이가 안 정해진 화면에서 표가 끝없이 길어지지 않게 하는 안전값.
+          fill && "max-h-[calc(100vh-240px)] md:max-h-[calc(100vh-120px)] md:min-h-0",
         )}
-        style={{ maxHeight: "calc(100vh - 320px)", scrollbarWidth: "thin", scrollbarColor: "var(--wedly-bd-blue) var(--wedly-bg-gray)" }}
+        style={{ maxHeight: fill ? undefined : "calc(100vh - 320px)", scrollbarWidth: "thin", scrollbarColor: "var(--wedly-bd-blue) var(--wedly-bg-gray)" }}
       >
         <table className="text-sm" style={{ tableLayout: "fixed", width: 40 + activeColumns.reduce((sum, c) => sum + (colWidths[c.key] || 100), 0), minWidth: "100%" }}>
           <colgroup>

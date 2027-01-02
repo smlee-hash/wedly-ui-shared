@@ -5,7 +5,9 @@ import { createPortal } from "react-dom";
 import { cn } from "../lib/cn";
 import { DesktopTable } from "../components/DesktopTable";
 import { MobileCardList } from "../components/MobileCardList";
-import { TopControls } from "../components/TopControls";
+import { TopControls, type TopControlsProps } from "../components/TopControls";
+import { CompactTopControls } from "../components/CompactTopControls";
+import { TableFooterBar } from "../components/TableFooterBar";
 import { MaximizeButton } from "../components/MaximizeButton";
 import { SortPanel } from "./SortPanel";
 import { ColumnToggleModal } from "../components/ColumnToggleModal";
@@ -182,6 +184,12 @@ export type CollabTableProps = {
   /** 표에서 칸을 클릭해 바로 고치는 콜백. 관리자이고 이게 주어질 때만 켜진다(생략 시 기존과 동일한 읽기 전용). */
   /** 최대화 모드에서 표 위에 함께 표시할 헤더(예: 탭 메뉴). 미지정 시 최대화해도 헤더 영역 없음. */
   headerSlot?: ReactNode;
+  /**
+   * 넘기면 표 위를 한 줄(검색 · filters …… 표 설정 · 새 업체)로 그리고 건수·페이지·보기는 표 아래로 내린다.
+   * 표는 부모(flex 세로 칸)의 남은 높이를 채운다. panel 은 도구 줄과 표 사이에 펼칠 내용(펼칠 것이 없으면 생략).
+   * 미지정이면 예전 세 줄 배치 그대로.
+   */
+  compactToolbar?: { filters?: ReactNode; panel?: ReactNode };
   onCellEdit?: (row: RowData, columnKey: string, value: string | number | boolean | null) => void;
   /** 표 안에서 칸을 클릭해 바로 수정할 때 쓰는 설정(선택/상태 칸의 선택지·색 등). onCellEdit 와 함께 줄 때만 편집이 켜진다. */
   editConfig?: {
@@ -648,6 +656,7 @@ export function CollabTable({
   tierExpose,
   ensureVisibleKeys,
   headerSlot,
+  compactToolbar,
   sort: sortProp,
   onSortChange,
   hiddenColumns,
@@ -1317,50 +1326,72 @@ export function CollabTable({
     );
   }, [activeColumns, checkedIds, toggleCheck, stickyOffsets, rowIdKey, onOpenRow, onRowHover, renderFieldValue, getRowColorClass, editingCell, isCellEditable, onCellEdit, editConfig, continuationKeys, groupSharedKeys, titleSuffixKey]);
 
+  const controls: TopControlsProps = {
+    isAdmin: adminEnabled,
+    canCreate,
+    onCreateNew: adminToolbar?.onCreateNew ?? onCreateNewProp ?? (() => {}),
+    showSettings: settingsVisible,
+    settingsBaseMenus: adminEnabled ? wiredSettingsMenus : publicMenus,
+    cfActiveCount: adminToolbar?.cfActiveCount ?? 0,
+    settingsMenuOrder: adminToolbar?.settingsMenuOrder ?? [],
+    persistSettingsMenuOrder: adminToolbar?.persistSettingsMenuOrder ?? (() => {}),
+    settingsMenuLabelOverrides: adminToolbar?.settingsMenuLabelOverrides ?? {},
+    persistSettingsMenuLabel: adminToolbar?.persistSettingsMenuLabel ?? (() => {}),
+    settingsMenuHidden: adminToolbar?.settingsMenuHidden ?? [],
+    persistSettingsMenuHidden: adminToolbar?.persistSettingsMenuHidden ?? (() => {}),
+    settingsMenuCustom: adminToolbar?.settingsMenuCustom ?? [],
+    persistSettingsMenuCustom: adminToolbar?.persistSettingsMenuCustom ?? (() => {}),
+    isSafeMenuUrl: adminToolbar?.isSafeMenuUrl ?? (() => false),
+    onToast: adminToolbar?.onToast ?? (() => {}),
+    searchInput,
+    setSearchInput,
+    checkedCount: adminEnabled ? checkedIds.size : 0,
+    onBulkEdit: () => adminToolbar?.onBulkEdit?.(checkedRows),
+    onBulkDelete: () => adminToolbar?.onBulkDelete?.(checkedRows),
+    deleting: adminToolbar?.deleting ?? false,
+    onBulkAlimtalk: () => adminToolbar?.onBulkAlimtalk?.(checkedRows),
+    showBulkAlimtalk: !!adminToolbar?.onBulkAlimtalk,
+    onRefresh,
+    loading,
+    mobileViewMode,
+    setMobileView: setMobileViewMode,
+    pageSize,
+    setPageSizeAndStore: setPageSize,
+    currentPage,
+    setCurrentPage,
+    totalPages: effTotalPages,
+    totalRows: effTotalRows,
+    showPageBox: true,
+  };
+  const sortColumns = activeColumns.map((c) => ({ key: c.key, label: getColLabel(c) }));
+  const toggleMaximized = () => setMaximized((m) => !m);
+  const tabRow = tabs && tabs.length > 0 && (
+    <FilterTabs tabs={tabs} activeId={activeTabId} onSelect={selectTab} admin={isAdmin && tabAdmin ? tabAdmin : undefined} />
+  );
+
   return (
-    <div className={maximized ? "fixed inset-0 z-[70] bg-white overflow-y-auto p-3 sm:p-4" : undefined}>
+    <div className={cn(
+      maximized && "fixed inset-0 z-[70] bg-white overflow-y-auto p-3 sm:p-4",
+      compactToolbar && (maximized ? "flex flex-col" : "flex flex-col md:min-h-0 md:flex-1"),
+    ) || undefined}>
       {maximized && headerSlot && (
         <div className="mb-2">{headerSlot}</div>
       )}
-      {tabs && tabs.length > 0 && (
-        <FilterTabs tabs={tabs} activeId={activeTabId} onSelect={selectTab} admin={isAdmin && tabAdmin ? tabAdmin : undefined} />
-      )}
+      {/* 한 줄 배치는 세로 flex 라, 화면이 낮으면 가로로 넘기는 탭 줄만 납작해진다 — 줄어들지 않게 감싼다. */}
+      {compactToolbar && tabRow ? <div className="shrink-0">{tabRow}</div> : tabRow}
+      {compactToolbar ? (
+        <CompactTopControls
+          {...controls}
+          filters={compactToolbar.filters}
+          onOpenColumns={!serverColMode || canEditColumnVisibility ? () => setColumnModalOpen(true) : undefined}
+          columnMenuId={colSettingsMenuId}
+          sort={isAdmin ? { rules: normalizeSort(sortConfig), onSortChange: applySortChange, columns: sortColumns } : undefined}
+          maximized={maximized}
+          onToggleMaximized={toggleMaximized}
+        />
+      ) : (
       <TopControls
-        isAdmin={adminEnabled}
-        canCreate={canCreate}
-        onCreateNew={adminToolbar?.onCreateNew ?? onCreateNewProp ?? (() => {})}
-        showSettings={settingsVisible}
-        settingsBaseMenus={adminEnabled ? wiredSettingsMenus : publicMenus}
-        cfActiveCount={adminToolbar?.cfActiveCount ?? 0}
-        settingsMenuOrder={adminToolbar?.settingsMenuOrder ?? []}
-        persistSettingsMenuOrder={adminToolbar?.persistSettingsMenuOrder ?? (() => {})}
-        settingsMenuLabelOverrides={adminToolbar?.settingsMenuLabelOverrides ?? {}}
-        persistSettingsMenuLabel={adminToolbar?.persistSettingsMenuLabel ?? (() => {})}
-        settingsMenuHidden={adminToolbar?.settingsMenuHidden ?? []}
-        persistSettingsMenuHidden={adminToolbar?.persistSettingsMenuHidden ?? (() => {})}
-        settingsMenuCustom={adminToolbar?.settingsMenuCustom ?? []}
-        persistSettingsMenuCustom={adminToolbar?.persistSettingsMenuCustom ?? (() => {})}
-        isSafeMenuUrl={adminToolbar?.isSafeMenuUrl ?? (() => false)}
-        onToast={adminToolbar?.onToast ?? (() => {})}
-        searchInput={searchInput}
-        setSearchInput={setSearchInput}
-        checkedCount={adminEnabled ? checkedIds.size : 0}
-        onBulkEdit={() => adminToolbar?.onBulkEdit?.(checkedRows)}
-        onBulkDelete={() => adminToolbar?.onBulkDelete?.(checkedRows)}
-        deleting={adminToolbar?.deleting ?? false}
-        onBulkAlimtalk={() => adminToolbar?.onBulkAlimtalk?.(checkedRows)}
-        showBulkAlimtalk={!!adminToolbar?.onBulkAlimtalk}
-        onRefresh={onRefresh}
-        loading={loading}
-        mobileViewMode={mobileViewMode}
-        setMobileView={setMobileViewMode}
-        pageSize={pageSize}
-        setPageSizeAndStore={setPageSize}
-        currentPage={currentPage}
-        setCurrentPage={setCurrentPage}
-        totalPages={effTotalPages}
-        totalRows={effTotalRows}
-        showPageBox={true}
+        {...controls}
         trailingControls={
           <>
             {/* 컬럼 설정 — 서버 모드 + 변경 권한 있을 때 정렬 버튼 왼쪽에 표시(공용 모드면 관리자만). */}
@@ -1381,16 +1412,19 @@ export function CollabTable({
               <SortPanel
                 sort={sortConfig}
                 onSortChange={applySortChange}
-                columns={activeColumns.map((c) => ({ key: c.key, label: getColLabel(c) }))}
+                columns={sortColumns}
               />
             )}
-            <MaximizeButton maximized={maximized} onToggle={() => setMaximized((m) => !m)} />
+            <MaximizeButton maximized={maximized} onToggle={toggleMaximized} />
           </>
         }
       />
+      )}
+
+      {compactToolbar?.panel && <div className="mt-2 shrink-0">{compactToolbar.panel}</div>}
 
       {/* 서버 모드면 '컬럼 설정' 버튼이 위 컨트롤 줄(정렬 왼쪽)에 모든 사용자에게 떠서, 이 비관리자 전용 버튼은 숨긴다(중복 방지). */}
-      {!adminEnabled && !serverColMode && (
+      {!compactToolbar && !adminEnabled && !serverColMode && (
         <div className="mb-2 mt-2 flex justify-end">
           <button
             onClick={() => setColumnModalOpen(true)}
@@ -1402,7 +1436,13 @@ export function CollabTable({
       )}
 
       {/* 표·카드 영역 — 위 컨트롤 줄들과 같은 간격(8px)을 줘서 붙어 보이지 않게 */}
-      <div className="mt-2">
+      <div
+        className={cn(
+          "mt-2",
+          compactToolbar && "md:min-h-[260px] md:flex-1",
+          compactToolbar && (mobileViewMode === "card" ? "md:overflow-y-auto" : "md:flex md:flex-col"),
+        )}
+      >
       <MobileCardList
         mobileViewMode={mobileViewMode}
         pagedData={effPagedData}
@@ -1458,8 +1498,10 @@ export function CollabTable({
         searchQuery={debouncedSearch}
         refreshData={onRefresh}
         renderRow={renderRow}
+        fill={Boolean(compactToolbar)}
       />
       </div>
+      {compactToolbar && <TableFooterBar {...controls} />}
 
       <ColumnToggleModal
         open={columnModalOpen}
